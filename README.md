@@ -2,13 +2,14 @@
 
 An **AI pre-supervisor** for final-year university students. A student uploads each project chapter, and **Dr. AI** reviews it against academic standards. It returns a score, a prioritised list of issues and concrete fixes, so the chapter is in better shape before it reaches the human supervisor.
 
-> Status: **Phase 0 (scaffolding)**. See [docs/PROGRESS.md](docs/PROGRESS.md).
+> Status: **Phase 1 (auth, profiles, project setup, chapters & secure upload)** — awaiting approval. See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Repository layout
 
 ```
 backend/    FastAPI API (+ background worker from Phase 2)   Python 3.12
 frontend/   SvelteKit SPA, installable PWA                     Node 22+
+supabase/   SQL migrations (tables, RLS, storage bucket) + seed
 scripts/    Dev utilities (e.g. make_icons.py)
 docs/       PROGRESS.md (where we are), DECISIONS.md (why)
 .github/    CI: lint, type-check, unit + e2e tests

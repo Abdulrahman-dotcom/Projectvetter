@@ -1,27 +1,38 @@
 # Progress
 
-## Phase 0: Scaffolding ✅ (awaiting approval), 2026-12-23
+## Phase 1: Auth, profiles, project setup, chapters & secure upload ✅ (awaiting approval), 2026-12-24
 
 **Done**
-- Repo layout: `backend/` (FastAPI), `frontend/` (SvelteKit SPA + PWA), `scripts/`, `docs/`, CI workflow.
-- Backend: settings via env (`app/config.py`), request-ID middleware + logging (`app/logging.py`), CORS, `GET /api/v1/health`. Ruff, ruff-format and mypy (strict) are configured.
-- Frontend: design tokens (`src/lib/styles/tokens.css`), global styles, `AppShell` with **bottom tab bar (mobile) / left sidebar (desktop)**, `FlowHeader` (back + step indicator), `AsyncState` (loading / empty / error+retry / slow-network hint), `OfflineBanner`, skip link, five placeholder screens, PWA manifest + service worker (app shell only), generated icons (`scripts/make_icons.py`).
-- Lint rule `scripts/check-tokens.mjs`: fails on any hard-coded colour outside `tokens.css`.
+- **Supabase SQL migration** (`supabase/migrations/20261224000001_phase1_core.sql`) + `supabase/seed.sql`:
+  - Tables: `app_config`, `profiles`, `projects`, `chapters`, `chapter_versions`, `devices`.
+  - Strict Row Level Security (`user_id = auth.uid()` directly or via parent project) on all user tables.
+  - Auto-profile trigger on signup (`is_founding_student` set automatically during launch window, unique referral code generated).
+  - Private `chapters` Storage bucket (10 MB cap, `.docx` and `.pdf` only) with per-user folder RLS policies.
+- **Backend APIs** (`backend/app/`):
+  - Supabase JWT verification (`app/auth/jwt.py`: JWKS RS256/ES256, HS256 fallback, local/test dev token support).
+  - Repository layer (`app/db/repository.py`): `SupabaseDataStore` forwards the user's JWT so Postgres RLS and Storage RLS apply on every call; `InMemoryDataStore` mirrors the same isolation rules for tests.
+  - Upload security (`app/services/upload_security.py`): validates extension, size cap, magic bytes, rejects encrypted PDFs, macro-enabled `.docx` (`vbaProject.bin`), zip bombs, and path-traversal filenames; SHA-256 hash computed; sliding-window upload rate limiter (`app/services/rate_limit.py`).
+  - Endpoints: `GET /config/public`, `GET/PATCH/DELETE /me` (delete-my-data), `GET /projects/current`, `POST /projects`, `PATCH /projects/{id}`, `GET /projects/{id}/chapters`, `GET/PATCH /chapters/{id}`, `GET/POST /chapters/{id}/versions`.
+- **Frontend screens** (`frontend/src/`):
+  - Auth store (`auth.svelte.ts`) using `@supabase/supabase-js` Email OTP (with a clear local preview mode when `PUBLIC_SUPABASE_ANON_KEY` is not yet set).
+  - Typed API client (`client.ts`) with real `XMLHttpRequest` upload progress.
+  - Screens: Sign in (`/login`), Home dashboard with "Your Next Step" card & progress (`/`), 2-step Project setup (`/setup`), Chapters list (`/chapters`), Chapter upload with drag-and-drop, progress bar & version history (`/chapters/[id]/upload`), Profile & Delete-my-data (`/profile`).
+  - Shared `StatusBadge` component; zero hard-coded colours verified by `check-tokens.mjs`.
 
-**Test results (run 2026-12-23)**
-- Backend pytest: **6 passed**. ruff: clean. mypy strict: no issues.
-- Frontend: eslint + token check: clean. svelte-check: 0 errors, 0 warnings. Vitest: **9 passed**. Playwright (Pixel 7 + Desktop Chrome, incl. axe WCAG 2 A/AA scans): **16 passed**.
+**Test results (run 2026-12-24)**
+- Backend pytest: **21 passed** (health, config, auth, profile/delete-my-data, project setup, chapter uploads, cross-user RLS isolation contract, upload security). ruff check & format: clean. mypy strict: 0 issues across 21 source files.
+- Frontend: eslint + token check: clean. svelte-check: 0 errors, 0 warnings. Vitest: **10 passed**. Playwright (Pixel 7 + Desktop Chrome, incl. full Phase 1 E2E flow and WCAG 2 A/AA axe checks): **18 passed**.
 
-**Known issues / notes**
-- In the agent sandbox, Python's asyncio cannot create its loopback socket pair, so backend tests and Playwright must be run from a normal terminal. This doesn't affect your machine or CI.
-- Build prints `{@const}` deprecation warnings from SvelteKit's *generated* `root.svelte` (framework code, not ours) and one harmless Workbox "prerendered glob matched nothing" warning (we have no prerendered pages).
-- Starlette warns that `httpx` with TestClient is deprecated in favour of `httpx2`; tests still pass. I'll revisit when FastAPI's docs settle on it.
-- CI workflow written but not yet run (no GitHub remote yet).
-- Supabase is not set up yet (Phase 1). Docker / Supabase CLI availability is unconfirmed.
+**Known issues / pending setup**
+- The Supabase migration has not yet been applied to `https://cpxpuxansmynwgpzgxhp.supabase.co` because API keys / Supabase plugin access are not connected yet. Local `backend/.env` and `frontend/.env` are pre-filled with the project URL and ready for the keys.
+- Sign-in currently uses Email OTP; phone/WhatsApp verification will be added once an SMS provider is selected.
 
-**Next 3 tasks (Phase 1)**
-1. Supabase migrations: profiles, projects, chapters, chapter_versions, app_config + RLS policies + storage bucket policies.
-2. Auth (email OTP first), JWT verification in FastAPI, onboarding + profile screens.
-3. Project setup flow, chapters list, secure upload with progress.
+**Next 3 tasks (Phase 2)**
+1. Document parsers for `.docx` (`python-docx`) and `.pdf` (`pdfplumber`) extracting headings, paragraphs, tables, figures, and citations.
+2. Per-chapter rubric YAMLs (draft wording for user review) and provider-agnostic `LLMClient` interface + first provider adapter + `FakeLLMClient`.
+3. Postgres-backed background job queue, worker process, vetting reports + issues tables, and the Vetting Results screen.
 
-**Open decisions (from the plan)**: LLM provider, Supabase project, SMS/WhatsApp provider, hosting, GitHub remote, fair-use cap numbers, rubric source.
+---
+
+## Phase 0: Scaffolding ✅ (approved), 2026-12-23
+- Repo layout, FastAPI skeleton, SvelteKit PWA app shell, design tokens, CI workflow, docs.
