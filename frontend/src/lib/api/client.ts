@@ -1,0 +1,118 @@
+import { auth } from '$lib/stores/auth.svelte';
+import type {
+	Chapter,
+	ChapterVersion,
+	Profile,
+	Project,
+	PublicConfig
+} from './types';
+
+const API_BASE = ((import.meta.env.PUBLIC_API_URL as string | undefined) || 'http://localhost:8000/api/v1').replace(/\/$/, '');
+
+export class ApiError extends Error {
+	readonly status: number;
+
+	constructor(status: number, message: string) {
+		super(message);
+		this.name = 'ApiError';
+		this.status = status;
+	}
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+	const headers = new Headers(init.headers);
+	if (auth.session?.accessToken) {
+		headers.set('Authorization', `Bearer ${auth.session.accessToken}`);
+	}
+	if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+		headers.set('Content-Type', 'application/json');
+	}
+
+	let res: Response;
+	try {
+		res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+	} catch {
+		throw new ApiError(0, 'Could not reach the server. Please check your internet connection.');
+	}
+
+	if (!res.ok) {
+		let message = 'Something went wrong. Please try again.';
+		try {
+			const payload = (await res.json()) as { detail?: string };
+			if (typeof payload.detail === 'string') message = payload.detail;
+		} catch {
+			// Ignore non-JSON error bodies.
+		}
+		throw new ApiError(res.status, message);
+	}
+
+	if (res.status === 204) return undefined as T;
+	return (await res.json()) as T;
+}
+
+export const api = {
+	getPublicConfig: () => request<PublicConfig>('/config/public'),
+
+	getProfile: () => request<Profile>('/me'),
+	updateProfile: (data: Partial<Pick<Profile, 'full_name' | 'school' | 'department' | 'phone'>>) =>
+		request<Profile>('/me', { method: 'PATCH', body: JSON.stringify(data) }),
+	deleteAccount: () => request<{ deleted: boolean; message: string }>('/me', { method: 'DELETE' }),
+
+	getCurrentProject: () => request<Project | null>('/projects/current'),
+	createProject: (data: {
+		topic: string;
+		school: string;
+		department: string;
+		supervisor_name: string;
+		chapter_titles?: string[];
+	}) => request<Project>('/projects', { method: 'POST', body: JSON.stringify(data) }),
+	updateProject: (
+		projectId: string,
+		data: Partial<{ topic: string; school: string; department: string; supervisor_name: string }>
+	) => request<Project>(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(data) }),
+
+	getChapter: (chapterId: string) => request<Chapter>(`/chapters/${chapterId}`),
+	updateChapter: (chapterId: string, title: string) =>
+		request<Chapter>(`/chapters/${chapterId}`, {
+			method: 'PATCH',
+			body: JSON.stringify({ title })
+		}),
+	listChapterVersions: (chapterId: string) =>
+		request<ChapterVersion[]>(`/chapters/${chapterId}/versions`),
+
+	uploadChapterVersion: (
+		chapterId: string,
+		file: File,
+		onProgress?: (percent: number) => void
+	): Promise<ChapterVersion> =>
+		new Promise((resolve, reject) => {
+			const xhr = new XMLHttpRequest();
+			xhr.open('POST', `${API_BASE}/chapters/${chapterId}/versions`);
+			if (auth.session?.accessToken) {
+				xhr.setRequestHeader('Authorization', `Bearer ${auth.session.accessToken}`);
+			}
+			xhr.upload.onprogress = (ev) => {
+				if (ev.lengthComputable && onProgress) {
+					onProgress(Math.round((ev.loaded / ev.total) * 100));
+				}
+			};
+			xhr.onload = () => {
+				try {
+					const data = JSON.parse(xhr.responseText);
+					if (xhr.status >= 200 && xhr.status < 300) {
+						resolve(data as ChapterVersion);
+					} else {
+						reject(new ApiError(xhr.status, data.detail || 'Upload failed. Please try again.'));
+					}
+				} catch {
+					reject(new ApiError(xhr.status, 'Upload failed. Please try again.'));
+				}
+			};
+			xhr.onerror = () =>
+				reject(new ApiError(0, 'Upload failed. Please check your internet connection.'));
+
+			const form = new FormData();
+			form.append('file', file);
+			xhr.send(form);
+		})
+};

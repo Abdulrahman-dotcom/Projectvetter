@@ -1,12 +1,127 @@
 <script lang="ts">
-	import AsyncState from '$lib/components/AsyncState.svelte';
+	import { api } from '$lib/api/client';
+	import type { Project } from '$lib/api/types';
+	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
+	import StatusBadge from '$lib/components/StatusBadge.svelte';
+	import { auth } from '$lib/stores/auth.svelte';
+
+	let status = $state<AsyncStatus>('loading');
+	let project = $state<Project | null>(null);
+	let errorMessage = $state('');
+
+	async function load() {
+		if (!auth.ready) return;
+		if (!auth.isSignedIn) {
+			project = null;
+			status = 'empty';
+			return;
+		}
+		status = 'loading';
+		errorMessage = '';
+		try {
+			project = await api.getCurrentProject();
+			status = project ? 'ready' : 'empty';
+		} catch (err) {
+			errorMessage = err instanceof Error ? err.message : 'Could not load your chapters.';
+			status = 'error';
+		}
+	}
+
+	$effect(() => {
+		if (auth.ready) {
+			void auth.session;
+			void load();
+		}
+	});
 </script>
 
 <svelte:head><title>Chapters · ProjectVetter AI</title></svelte:head>
 
 <h1>Chapters</h1>
-<AsyncState
-	status="empty"
-	emptyTitle="Your chapters will appear here"
-	emptyMessage="Once your project is set up, you'll see all five chapters and their review status."
-/>
+
+{#if !auth.ready}
+	<AsyncState status="loading" />
+{:else if !auth.isSignedIn}
+	<AsyncState
+		status="empty"
+		emptyTitle="Sign in to view your chapters"
+		emptyMessage="Once you sign in and set up your project, all five chapters will show here."
+	>
+		{#snippet emptyAction()}
+			<a class="btn btn-primary" href="/login">Sign in</a>
+		{/snippet}
+	</AsyncState>
+{:else}
+	<AsyncState
+		{status}
+		{errorMessage}
+		onretry={load}
+		emptyTitle="Set up your project first"
+		emptyMessage="Add your project topic and department to unlock your five chapters."
+	>
+		{#snippet emptyAction()}
+			<a class="btn btn-primary" href="/setup">Set up project</a>
+		{/snippet}
+
+		{#if project}
+			<p class="subtitle">{project.topic}</p>
+			<ol class="chapter-list">
+				{#each project.chapters as chapter (chapter.id)}
+					<li class="card chapter-card">
+						<div class="meta">
+							<span class="num">Chapter {chapter.number}</span>
+							<StatusBadge status={chapter.status} />
+						</div>
+						<h2>{chapter.title}</h2>
+						<div class="card-actions">
+							<a class="btn btn-primary" href={`/chapters/${chapter.id}/upload`}>
+								{chapter.status === 'not_started' ? 'Upload draft' : 'Upload new version'}
+							</a>
+						</div>
+					</li>
+				{/each}
+			</ol>
+		{/if}
+	</AsyncState>
+{/if}
+
+<style>
+	.subtitle {
+		color: var(--color-text-muted);
+		margin-bottom: var(--space-5);
+	}
+	.chapter-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: var(--space-4);
+	}
+	.chapter-card {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+	.meta {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+	.num {
+		font-size: var(--text-xs);
+		font-weight: var(--weight-semibold);
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: var(--color-primary);
+	}
+	.chapter-card h2 {
+		font-size: var(--text-lg);
+		margin: 0;
+	}
+	.card-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+</style>

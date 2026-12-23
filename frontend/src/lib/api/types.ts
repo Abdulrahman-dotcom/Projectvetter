@@ -1,0 +1,67 @@
+export type ChapterType = 'intro' | 'lit_review' | 'method' | 'results' | 'conclusion';
+export type ChapterStatus = 'not_started' | 'uploaded' | 'vetting' | 'needs_fixes' | 'ready';
+export type FileType = 'docx' | 'pdf';
+
+export interface ChapterDefault {
+	number: number;
+	chapter_type: ChapterType;
+	title: string;
+}
+
+export interface PublicConfig {
+	ready_score_threshold: number;
+	payments_enabled: boolean;
+	formatting_enabled: boolean;
+	free_period_ends_at: string | null;
+	max_upload_mb: number;
+	default_chapter_titles: ChapterDefault[];
+}
+
+export interface Profile {
+	user_id: string;
+	email: string | null;
+	full_name: string;
+	school: string;
+	department: string;
+	phone: string | null;
+	phone_verified_at: string | null;
+	is_founding_student: boolean;
+	referral_code: string | null;
+	created_at: string | null;
+}
+
+export interface Chapter {
+	id: string;
+	project_id: string;
+	number: number;
+	title: string;
+	chapter_type: ChapterType;
+	status: ChapterStatus;
+	marked_ready_manually: boolean;
+	current_version_id: string | null;
+	updated_at: string | null;
+}
+
+export interface ChapterVersion {
+	id: string;
+	chapter_id: string;
+	version_no: number;
+	original_filename: string;
+	file_type: FileType;
+	size_bytes: number;
+	text_hash: string;
+	uploaded_at: string;
+}
+
+export interface Project {
+	id: string;
+	user_id: string;
+	topic: string;
+	school: string;
+	department: string;
+	supervisor_name: string;
+	status: 'active' | 'completed' | 'archived';
+	chapters: Chapter[];
+	created_at: string | null;
+	updated_at: string | null;
+}

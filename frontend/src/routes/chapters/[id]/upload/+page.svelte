@@ -1,0 +1,319 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { api } from '$lib/api/client';
+	import type { Chapter, ChapterVersion } from '$lib/api/types';
+	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
+	import FlowHeader from '$lib/components/FlowHeader.svelte';
+	import StatusBadge from '$lib/components/StatusBadge.svelte';
+	import { formatBytes, formatShortDate } from '$lib/copy';
+	import { auth } from '$lib/stores/auth.svelte';
+
+	const chapterId = $derived(page.params.id ?? '');
+
+	let status = $state<AsyncStatus>('loading');
+	let chapter = $state<Chapter | null>(null);
+	let versions = $state<ChapterVersion[]>([]);
+	let maxUploadMb = $state(10);
+	let errorMessage = $state('');
+
+	let dragActive = $state(false);
+	let selectedFile = $state<File | null>(null);
+	let uploadError = $state('');
+	let uploadSuccess = $state('');
+	let uploading = $state(false);
+	let progress = $state(0);
+
+	async function load() {
+		if (!auth.ready || !chapterId) return;
+		if (!auth.isSignedIn) {
+			status = 'empty';
+			return;
+		}
+		status = 'loading';
+		errorMessage = '';
+		try {
+			const [ch, vers, cfg] = await Promise.all([
+				api.getChapter(chapterId),
+				api.listChapterVersions(chapterId),
+				api.getPublicConfig().catch(() => null)
+			]);
+			chapter = ch;
+			versions = vers;
+			if (cfg) maxUploadMb = cfg.max_upload_mb;
+			status = 'ready';
+		} catch (err) {
+			errorMessage = err instanceof Error ? err.message : 'Could not load this chapter.';
+			status = 'error';
+		}
+	}
+
+	$effect(() => {
+		if (auth.ready && chapterId) {
+			void auth.session;
+			void load();
+		}
+	});
+
+	function pickFile(file: File | null) {
+		uploadError = '';
+		uploadSuccess = '';
+		if (!file) {
+			selectedFile = null;
+			return;
+		}
+		const lower = file.name.toLowerCase();
+		if (!lower.endsWith('.docx') && !lower.endsWith('.pdf')) {
+			uploadError = 'Please choose a Word (.docx) or PDF (.pdf) file.';
+			selectedFile = null;
+			return;
+		}
+		if (file.size === 0) {
+			uploadError = 'That file is empty. Please check the file and try again.';
+			selectedFile = null;
+			return;
+		}
+		if (file.size > maxUploadMb * 1024 * 1024) {
+			uploadError = `This file is larger than the ${maxUploadMb} MB limit.`;
+			selectedFile = null;
+			return;
+		}
+		selectedFile = file;
+	}
+
+	function handleFileInput(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		pickFile(input.files?.[0] ?? null);
+	}
+
+	function handleDrop(event: DragEvent) {
+		event.preventDefault();
+		dragActive = false;
+		pickFile(event.dataTransfer?.files?.[0] ?? null);
+	}
+
+	async function handleUpload() {
+		if (!selectedFile || !chapter) return;
+		uploading = true;
+		progress = 0;
+		uploadError = '';
+		uploadSuccess = '';
+		try {
+			const created = await api.uploadChapterVersion(chapter.id, selectedFile, (pct) => {
+				progress = pct;
+			});
+			versions = [created, ...versions];
+			chapter = { ...chapter, status: 'uploaded', current_version_id: created.id };
+			selectedFile = null;
+			uploadSuccess = `Version ${created.version_no} uploaded safely. Dr. AI review runs in the next phase.`;
+		} catch (err) {
+			uploadError = err instanceof Error ? err.message : 'Upload failed. Please try again.';
+		} finally {
+			uploading = false;
+		}
+	}
+</script>
+
+<svelte:head><title>Upload chapter · ProjectVetter AI</title></svelte:head>
+
+<FlowHeader
+	title={chapter ? `Chapter ${chapter.number}: ${chapter.title}` : 'Upload chapter'}
+	backHref="/chapters"
+/>
+
+{#if !auth.ready}
+	<AsyncState status="loading" />
+{:else if !auth.isSignedIn}
+	<AsyncState
+		status="empty"
+		emptyTitle="Sign in to upload a chapter"
+		emptyMessage="Your documents are stored privately under your account."
+	>
+		{#snippet emptyAction()}
+			<a class="btn btn-primary" href="/login">Sign in</a>
+		{/snippet}
+	</AsyncState>
+{:else}
+	<AsyncState {status} {errorMessage} onretry={load}>
+		{#if chapter}
+			<section class="card upload-card">
+				<div class="status-row">
+					<span>Current status</span>
+					<StatusBadge status={chapter.status} />
+				</div>
+
+				{#if uploadError}
+					<p class="banner banner-error" role="alert">{uploadError}</p>
+				{/if}
+				{#if uploadSuccess}
+					<p class="banner banner-success" role="status">{uploadSuccess}</p>
+				{/if}
+
+				<div
+					class={['dropzone', { active: dragActive }]}
+					role="region"
+					aria-label="Chapter file drop zone"
+					ondragover={(e) => {
+						e.preventDefault();
+						dragActive = true;
+					}}
+					ondragleave={() => (dragActive = false)}
+					ondrop={handleDrop}
+				>
+					<p class="drop-title">Drop your .docx or .pdf chapter here</p>
+					<p class="drop-hint">Up to {maxUploadMb} MB. Your original file is kept private and never altered.</p>
+					<label class="btn btn-secondary file-label">
+						<span>Choose file</span>
+						<input
+							type="file"
+							accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+							onchange={handleFileInput}
+							class="visually-hidden"
+						/>
+					</label>
+				</div>
+
+				{#if selectedFile}
+					<div class="selected">
+						<div>
+							<strong>{selectedFile.name}</strong>
+							<span class="size">{formatBytes(selectedFile.size)}</span>
+						</div>
+						<button
+							type="button"
+							class="btn btn-primary"
+							disabled={uploading}
+							onclick={handleUpload}
+						>
+							{uploading ? `Uploading ${progress}%…` : 'Upload chapter'}
+						</button>
+					</div>
+				{/if}
+
+				{#if uploading}
+					<div
+						class="progress-bar"
+						role="progressbar"
+						aria-label="Upload progress"
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={progress}
+					>
+						<span style={`width: ${progress}%`}></span>
+					</div>
+				{/if}
+			</section>
+
+			<section class="history" aria-labelledby="history-heading">
+				<h2 id="history-heading">Uploaded versions</h2>
+				{#if versions.length === 0}
+					<p class="empty-note">No versions uploaded yet for this chapter.</p>
+				{:else}
+					<ul class="version-list">
+						{#each versions as v (v.id)}
+							<li class="card version-row">
+								<div>
+									<strong>Version {v.version_no}</strong> · {v.original_filename}
+									<p class="v-meta">
+										{v.file_type.toUpperCase()} · {formatBytes(v.size_bytes)} · {formatShortDate(v.uploaded_at)}
+									</p>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
+		{/if}
+	</AsyncState>
+{/if}
+
+<style>
+	.upload-card {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+		margin-bottom: var(--space-8);
+	}
+	.status-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		font-size: var(--text-sm);
+		color: var(--color-text-muted);
+	}
+	.dropzone {
+		border: 2px dashed var(--color-border);
+		border-radius: var(--radius-lg);
+		padding: var(--space-8) var(--space-4);
+		text-align: center;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-2);
+		background: var(--color-bg);
+	}
+	.dropzone.active {
+		border-color: var(--color-primary);
+		background: var(--color-primary-soft);
+	}
+	.drop-title {
+		font-weight: var(--weight-semibold);
+		margin: 0;
+	}
+	.drop-hint {
+		font-size: var(--text-sm);
+		color: var(--color-text-muted);
+		max-width: 40ch;
+	}
+	.file-label {
+		position: relative;
+	}
+	.selected {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding: var(--space-3) var(--space-4);
+		border-radius: var(--radius-md);
+		background: var(--color-surface-muted);
+	}
+	.size {
+		display: block;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.progress-bar {
+		height: 8px;
+		background: var(--color-surface-muted);
+		border-radius: var(--radius-full);
+		overflow: hidden;
+	}
+	.progress-bar span {
+		display: block;
+		height: 100%;
+		background: var(--color-primary);
+		transition: width var(--duration-fast);
+	}
+	.history h2 {
+		font-size: var(--text-lg);
+	}
+	.empty-note {
+		color: var(--color-text-muted);
+	}
+	.version-list {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+	.version-row {
+		padding: var(--space-4);
+	}
+	.v-meta {
+		margin: var(--space-1) 0 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+</style>
