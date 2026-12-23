@@ -1,0 +1,650 @@
+"""Data access layer: Supabase (with user-JWT RLS) and an in-memory store for tests.
+
+Every user-scoped method takes `CurrentUser` and enforces strict ownership:
+- In `SupabaseDataStore`, PostgREST and Storage calls use `user.access_token`
+  so Postgres RLS and Storage RLS verify `auth.uid()` on every request.
+- In `InMemoryDataStore`, every read/write verifies `owner == user.user_id` so
+  tests exercise the exact same isolation contract.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+import httpx
+from fastapi import HTTPException, status
+
+from app.auth.jwt import CurrentUser
+from app.config import Settings, get_settings
+from app.schemas.config import (
+    DEFAULT_CHAPTERS,
+    ChapterDefault,
+    FileType,
+    PublicConfigResponse,
+)
+from app.schemas.profile import ProfileResponse, ProfileUpdate
+from app.schemas.project import (
+    ChapterResponse,
+    ChapterUpdate,
+    ChapterVersionResponse,
+    ProjectCreate,
+    ProjectResponse,
+    ProjectUpdate,
+)
+
+
+class DataStore(Protocol):
+    async def get_public_config(self) -> PublicConfigResponse: ...
+
+    async def get_profile(self, user: CurrentUser) -> ProfileResponse: ...
+
+    async def update_profile(self, user: CurrentUser, data: ProfileUpdate) -> ProfileResponse: ...
+
+    async def delete_user_data(self, user: CurrentUser) -> None: ...
+
+    async def get_current_project(self, user: CurrentUser) -> ProjectResponse | None: ...
+
+    async def create_project(self, user: CurrentUser, data: ProjectCreate) -> ProjectResponse: ...
+
+    async def update_project(
+        self, user: CurrentUser, project_id: str, data: ProjectUpdate
+    ) -> ProjectResponse: ...
+
+    async def list_chapters(self, user: CurrentUser, project_id: str) -> list[ChapterResponse]: ...
+
+    async def get_chapter(self, user: CurrentUser, chapter_id: str) -> ChapterResponse: ...
+
+    async def update_chapter(
+        self, user: CurrentUser, chapter_id: str, data: ChapterUpdate
+    ) -> ChapterResponse: ...
+
+    async def upload_chapter_version(
+        self,
+        user: CurrentUser,
+        chapter_id: str,
+        filename: str,
+        file_type: FileType,
+        content: bytes,
+        content_hash: str,
+    ) -> ChapterVersionResponse: ...
+
+    async def list_chapter_versions(
+        self, user: CurrentUser, chapter_id: str
+    ) -> list[ChapterVersionResponse]: ...
+
+
+class InMemoryDataStore:
+    """In-memory repository used in tests and local dev when Supabase keys are unset."""
+
+    def __init__(self) -> None:
+        self._config: dict[str, Any] = {
+            "ready_score_threshold": 75,
+            "payments_enabled": False,
+            "formatting_enabled": False,
+            "free_period_ends_at": None,
+            "max_upload_mb": 10,
+            "default_chapter_titles": [c.model_dump() for c in DEFAULT_CHAPTERS],
+        }
+        self._profiles: dict[str, ProfileResponse] = {}
+        self._projects: dict[str, ProjectResponse] = {}
+        self._chapters: dict[str, ChapterResponse] = {}
+        self._versions: dict[str, ChapterVersionResponse] = {}
+        self._storage: dict[str, bytes] = {}
+
+    async def get_public_config(self) -> PublicConfigResponse:
+        defaults = [
+            ChapterDefault.model_validate(item) for item in self._config["default_chapter_titles"]
+        ]
+        return PublicConfigResponse(
+            ready_score_threshold=int(self._config["ready_score_threshold"]),
+            payments_enabled=bool(self._config["payments_enabled"]),
+            formatting_enabled=bool(self._config["formatting_enabled"]),
+            free_period_ends_at=self._config["free_period_ends_at"],
+            max_upload_mb=int(self._config["max_upload_mb"]),
+            default_chapter_titles=defaults,
+        )
+
+    async def get_profile(self, user: CurrentUser) -> ProfileResponse:
+        profile = self._profiles.get(user.user_id)
+        if profile is None:
+            profile = ProfileResponse(
+                user_id=user.user_id,
+                email=user.email,
+                is_founding_student=True,
+                referral_code=uuid.uuid4().hex[:8].upper(),
+                created_at=datetime.now(UTC),
+            )
+            self._profiles[user.user_id] = profile
+        return profile
+
+    async def update_profile(self, user: CurrentUser, data: ProfileUpdate) -> ProfileResponse:
+        profile = await self.get_profile(user)
+        updates = data.model_dump(exclude_unset=True)
+        updated = profile.model_copy(update=updates)
+        self._profiles[user.user_id] = updated
+        return updated
+
+    async def delete_user_data(self, user: CurrentUser) -> None:
+        self._profiles.pop(user.user_id, None)
+        project_ids = [pid for pid, p in self._projects.items() if p.user_id == user.user_id]
+        for pid in project_ids:
+            self._projects.pop(pid, None)
+        chapter_ids = [cid for cid, c in self._chapters.items() if c.project_id in project_ids]
+        for cid in chapter_ids:
+            self._chapters.pop(cid, None)
+        version_ids = [vid for vid, v in self._versions.items() if v.chapter_id in chapter_ids]
+        for vid in version_ids:
+            self._versions.pop(vid, None)
+        prefix = f"{user.user_id}/"
+        for key in [k for k in self._storage if k.startswith(prefix)]:
+            self._storage.pop(key, None)
+
+    def _chapters_for_project(self, project_id: str) -> list[ChapterResponse]:
+        return sorted(
+            [c for c in self._chapters.values() if c.project_id == project_id],
+            key=lambda c: c.number,
+        )
+
+    def _require_project(self, user: CurrentUser, project_id: str) -> ProjectResponse:
+        project = self._projects.get(project_id)
+        if project is None or project.user_id != user.user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+        return project
+
+    def _require_chapter(self, user: CurrentUser, chapter_id: str) -> ChapterResponse:
+        chapter = self._chapters.get(chapter_id)
+        if chapter is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chapter not found.")
+        self._require_project(user, chapter.project_id)
+        return chapter
+
+    async def get_current_project(self, user: CurrentUser) -> ProjectResponse | None:
+        for project in self._projects.values():
+            if project.user_id == user.user_id and project.status == "active":
+                return project.model_copy(
+                    update={"chapters": self._chapters_for_project(project.id)}
+                )
+        return None
+
+    async def create_project(self, user: CurrentUser, data: ProjectCreate) -> ProjectResponse:
+        existing = await self.get_current_project(user)
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You already have an active project. You can update its details instead.",
+            )
+        now = datetime.now(UTC)
+        project_id = str(uuid.uuid4())
+        titles = data.chapter_titles
+        chapters: list[ChapterResponse] = []
+        for idx, default in enumerate(DEFAULT_CHAPTERS):
+            title = titles[idx].strip() if titles else default.title
+            chapter = ChapterResponse(
+                id=str(uuid.uuid4()),
+                project_id=project_id,
+                number=default.number,
+                title=title or default.title,
+                chapter_type=default.chapter_type,
+                status="not_started",
+                marked_ready_manually=False,
+                current_version_id=None,
+                updated_at=now,
+            )
+            self._chapters[chapter.id] = chapter
+            chapters.append(chapter)
+
+        project = ProjectResponse(
+            id=project_id,
+            user_id=user.user_id,
+            topic=data.topic.strip(),
+            school=data.school.strip(),
+            department=data.department.strip(),
+            supervisor_name=data.supervisor_name.strip(),
+            status="active",
+            chapters=chapters,
+            created_at=now,
+            updated_at=now,
+        )
+        self._projects[project_id] = project
+        return project
+
+    async def update_project(
+        self, user: CurrentUser, project_id: str, data: ProjectUpdate
+    ) -> ProjectResponse:
+        project = self._require_project(user, project_id)
+        updates = {
+            k: v.strip() if isinstance(v, str) else v
+            for k, v in data.model_dump(exclude_unset=True).items()
+        }
+        updates["updated_at"] = datetime.now(UTC)
+        updated = project.model_copy(update=updates)
+        self._projects[project_id] = updated
+        return updated.model_copy(update={"chapters": self._chapters_for_project(project_id)})
+
+    async def list_chapters(self, user: CurrentUser, project_id: str) -> list[ChapterResponse]:
+        self._require_project(user, project_id)
+        return self._chapters_for_project(project_id)
+
+    async def get_chapter(self, user: CurrentUser, chapter_id: str) -> ChapterResponse:
+        return self._require_chapter(user, chapter_id)
+
+    async def update_chapter(
+        self, user: CurrentUser, chapter_id: str, data: ChapterUpdate
+    ) -> ChapterResponse:
+        chapter = self._require_chapter(user, chapter_id)
+        updated = chapter.model_copy(
+            update={"title": data.title.strip(), "updated_at": datetime.now(UTC)}
+        )
+        self._chapters[chapter_id] = updated
+        return updated
+
+    async def upload_chapter_version(
+        self,
+        user: CurrentUser,
+        chapter_id: str,
+        filename: str,
+        file_type: FileType,
+        content: bytes,
+        content_hash: str,
+    ) -> ChapterVersionResponse:
+        chapter = self._require_chapter(user, chapter_id)
+        existing_versions = [v for v in self._versions.values() if v.chapter_id == chapter_id]
+        next_no = max((v.version_no for v in existing_versions), default=0) + 1
+        storage_path = f"{user.user_id}/{chapter_id}/{next_no}.{file_type}"
+        self._storage[storage_path] = content
+
+        now = datetime.now(UTC)
+        version = ChapterVersionResponse(
+            id=str(uuid.uuid4()),
+            chapter_id=chapter_id,
+            version_no=next_no,
+            original_filename=filename,
+            file_type=file_type,
+            size_bytes=len(content),
+            text_hash=content_hash,
+            uploaded_at=now,
+        )
+        self._versions[version.id] = version
+        self._chapters[chapter_id] = chapter.model_copy(
+            update={
+                "status": "uploaded",
+                "current_version_id": version.id,
+                "updated_at": now,
+            }
+        )
+        return version
+
+    async def list_chapter_versions(
+        self, user: CurrentUser, chapter_id: str
+    ) -> list[ChapterVersionResponse]:
+        self._require_chapter(user, chapter_id)
+        return sorted(
+            [v for v in self._versions.values() if v.chapter_id == chapter_id],
+            key=lambda v: v.version_no,
+            reverse=True,
+        )
+
+
+class SupabaseDataStore:
+    """Supabase PostgREST + Storage client.
+
+    User-scoped operations send `Authorization: Bearer <user.access_token>` so
+    Postgres Row Level Security and Storage RLS apply on every call.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self._base = settings.supabase_url.rstrip("/")
+        self._anon_key = settings.supabase_anon_key
+        self._service_key = settings.supabase_service_role_key
+        self._bucket = settings.storage_bucket
+        self._fallback_max_mb = settings.default_max_upload_mb
+
+    def _user_headers(
+        self, user: CurrentUser, extra: dict[str, str] | None = None
+    ) -> dict[str, str]:
+        headers = {
+            "apikey": self._anon_key,
+            "Authorization": f"Bearer {user.access_token}",
+            "Content-Type": "application/json",
+        }
+        if extra:
+            headers.update(extra)
+        return headers
+
+    def _service_headers(self) -> dict[str, str]:
+        key = self._service_key or self._anon_key
+        return {
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        }
+
+    def _check(self, response: httpx.Response, not_found_msg: str = "Resource not found.") -> Any:
+        if response.status_code == 404:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found_msg)
+        if response.status_code == 409:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This record already exists.",
+            )
+        if response.status_code >= 400:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="We could not reach the database right now. Please try again shortly.",
+            )
+        if response.status_code == 204 or not response.content:
+            return None
+        return response.json()
+
+    async def get_public_config(self) -> PublicConfigResponse:
+        defaults = [c.model_dump() for c in DEFAULT_CHAPTERS]
+        config_map: dict[str, Any] = {
+            "ready_score_threshold": 75,
+            "payments_enabled": False,
+            "formatting_enabled": False,
+            "free_period_ends_at": None,
+            "max_upload_mb": self._fallback_max_mb,
+            "default_chapter_titles": defaults,
+        }
+        if self._service_key:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                res = await client.get(
+                    f"{self._base}/rest/v1/app_config",
+                    headers=self._service_headers(),
+                    params={"select": "key,value"},
+                )
+                if res.status_code == 200:
+                    for row in res.json():
+                        if row["key"] in config_map:
+                            config_map[row["key"]] = row["value"]
+
+        return PublicConfigResponse(
+            ready_score_threshold=int(config_map["ready_score_threshold"]),
+            payments_enabled=bool(config_map["payments_enabled"]),
+            formatting_enabled=bool(config_map["formatting_enabled"]),
+            free_period_ends_at=config_map["free_period_ends_at"],
+            max_upload_mb=int(config_map["max_upload_mb"]),
+            default_chapter_titles=[
+                ChapterDefault.model_validate(item) for item in config_map["default_chapter_titles"]
+            ],
+        )
+
+    async def get_profile(self, user: CurrentUser) -> ProfileResponse:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/profiles",
+                headers=self._user_headers(user),
+                params={"user_id": f"eq.{user.user_id}", "select": "*"},
+            )
+            rows = self._check(res)
+            if not rows:
+                # Upsert profile if the signup trigger didn't run (e.g. pre-existing auth user).
+                create_res = await client.post(
+                    f"{self._base}/rest/v1/profiles",
+                    headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                    json={"user_id": user.user_id},
+                )
+                rows = self._check(create_res)
+            row = rows[0]
+            return ProfileResponse.model_validate({**row, "email": user.email})
+
+    async def update_profile(self, user: CurrentUser, data: ProfileUpdate) -> ProfileResponse:
+        await self.get_profile(user)
+        updates = data.model_dump(exclude_unset=True)
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.patch(
+                f"{self._base}/rest/v1/profiles",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                params={"user_id": f"eq.{user.user_id}"},
+                json=updates,
+            )
+            rows = self._check(res)
+            return ProfileResponse.model_validate({**rows[0], "email": user.email})
+
+    async def delete_user_data(self, user: CurrentUser) -> None:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            # 1. Remove user's uploaded files from private storage.
+            list_res = await client.post(
+                f"{self._base}/storage/v1/object/list/{self._bucket}",
+                headers=self._user_headers(user),
+                json={"prefix": f"{user.user_id}/", "limit": 1000},
+            )
+            if list_res.status_code == 200:
+                entries = list_res.json()
+                prefixes = [f"{user.user_id}/{e['name']}" for e in entries if e.get("name")]
+                if prefixes:
+                    await client.request(
+                        "DELETE",
+                        f"{self._base}/storage/v1/object/{self._bucket}",
+                        headers=self._user_headers(user),
+                        json={"prefixes": prefixes},
+                    )
+            # 2. Delete projects (cascades to chapters and chapter_versions) and profile.
+            await client.delete(
+                f"{self._base}/rest/v1/projects",
+                headers=self._user_headers(user),
+                params={"user_id": f"eq.{user.user_id}"},
+            )
+            await client.delete(
+                f"{self._base}/rest/v1/profiles",
+                headers=self._user_headers(user),
+                params={"user_id": f"eq.{user.user_id}"},
+            )
+            # 3. If service role key is configured, also delete the auth.users record.
+            if self._service_key:
+                await client.delete(
+                    f"{self._base}/auth/v1/admin/users/{user.user_id}",
+                    headers=self._service_headers(),
+                )
+
+    async def get_current_project(self, user: CurrentUser) -> ProjectResponse | None:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/projects",
+                headers=self._user_headers(user),
+                params={
+                    "user_id": f"eq.{user.user_id}",
+                    "status": "eq.active",
+                    "select": "*",
+                    "limit": "1",
+                },
+            )
+            rows = self._check(res)
+            if not rows:
+                return None
+            project = ProjectResponse.model_validate(rows[0])
+            chapters = await self.list_chapters(user, project.id)
+            return project.model_copy(update={"chapters": chapters})
+
+    async def create_project(self, user: CurrentUser, data: ProjectCreate) -> ProjectResponse:
+        existing = await self.get_current_project(user)
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You already have an active project. You can update its details instead.",
+            )
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/projects",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                json={
+                    "user_id": user.user_id,
+                    "topic": data.topic.strip(),
+                    "school": data.school.strip(),
+                    "department": data.department.strip(),
+                    "supervisor_name": data.supervisor_name.strip(),
+                },
+            )
+            rows = self._check(res)
+            project = ProjectResponse.model_validate(rows[0])
+
+            titles = data.chapter_titles
+            chapter_rows = [
+                {
+                    "project_id": project.id,
+                    "number": default.number,
+                    "title": (titles[idx].strip() if titles else default.title) or default.title,
+                    "chapter_type": default.chapter_type,
+                }
+                for idx, default in enumerate(DEFAULT_CHAPTERS)
+            ]
+            ch_res = await client.post(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                json=chapter_rows,
+            )
+            chapters = [ChapterResponse.model_validate(r) for r in self._check(ch_res)]
+            chapters.sort(key=lambda c: c.number)
+            return project.model_copy(update={"chapters": chapters})
+
+    async def update_project(
+        self, user: CurrentUser, project_id: str, data: ProjectUpdate
+    ) -> ProjectResponse:
+        updates = {
+            k: v.strip() if isinstance(v, str) else v
+            for k, v in data.model_dump(exclude_unset=True).items()
+        }
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.patch(
+                f"{self._base}/rest/v1/projects",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                params={"id": f"eq.{project_id}"},
+                json=updates,
+            )
+            rows = self._check(res)
+            if not rows:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Project not found."
+                )
+            project = ProjectResponse.model_validate(rows[0])
+            chapters = await self.list_chapters(user, project.id)
+            return project.model_copy(update={"chapters": chapters})
+
+    async def list_chapters(self, user: CurrentUser, project_id: str) -> list[ChapterResponse]:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user),
+                params={"project_id": f"eq.{project_id}", "select": "*", "order": "number.asc"},
+            )
+            rows = self._check(res)
+            return [ChapterResponse.model_validate(r) for r in rows]
+
+    async def get_chapter(self, user: CurrentUser, chapter_id: str) -> ChapterResponse:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user),
+                params={"id": f"eq.{chapter_id}", "select": "*"},
+            )
+            rows = self._check(res)
+            if not rows:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Chapter not found."
+                )
+            return ChapterResponse.model_validate(rows[0])
+
+    async def update_chapter(
+        self, user: CurrentUser, chapter_id: str, data: ChapterUpdate
+    ) -> ChapterResponse:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.patch(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                params={"id": f"eq.{chapter_id}"},
+                json={"title": data.title.strip()},
+            )
+            rows = self._check(res)
+            if not rows:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Chapter not found."
+                )
+            return ChapterResponse.model_validate(rows[0])
+
+    async def upload_chapter_version(
+        self,
+        user: CurrentUser,
+        chapter_id: str,
+        filename: str,
+        file_type: FileType,
+        content: bytes,
+        content_hash: str,
+    ) -> ChapterVersionResponse:
+        await self.get_chapter(user, chapter_id)
+        existing = await self.list_chapter_versions(user, chapter_id)
+        next_no = max((v.version_no for v in existing), default=0) + 1
+        storage_path = f"{user.user_id}/{chapter_id}/{next_no}.{file_type}"
+        mime = (
+            "application/pdf"
+            if file_type == "pdf"
+            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            upload_res = await client.post(
+                f"{self._base}/storage/v1/object/{self._bucket}/{storage_path}",
+                headers={
+                    "apikey": self._anon_key,
+                    "Authorization": f"Bearer {user.access_token}",
+                    "Content-Type": mime,
+                    "x-upsert": "false",
+                },
+                content=content,
+            )
+            self._check(upload_res)
+
+            ver_res = await client.post(
+                f"{self._base}/rest/v1/chapter_versions",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                json={
+                    "chapter_id": chapter_id,
+                    "version_no": next_no,
+                    "original_filename": filename,
+                    "storage_path": storage_path,
+                    "file_type": file_type,
+                    "size_bytes": len(content),
+                    "text_hash": content_hash,
+                },
+            )
+            ver_rows = self._check(ver_res)
+            version = ChapterVersionResponse.model_validate(ver_rows[0])
+
+            await client.patch(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user),
+                params={"id": f"eq.{chapter_id}"},
+                json={"status": "uploaded", "current_version_id": version.id},
+            )
+            return version
+
+    async def list_chapter_versions(
+        self, user: CurrentUser, chapter_id: str
+    ) -> list[ChapterVersionResponse]:
+        await self.get_chapter(user, chapter_id)
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/chapter_versions",
+                headers=self._user_headers(user),
+                params={
+                    "chapter_id": f"eq.{chapter_id}",
+                    "select": "*",
+                    "order": "version_no.desc",
+                },
+            )
+            rows = self._check(res)
+            return [ChapterVersionResponse.model_validate(r) for r in rows]
+
+
+_in_memory_store = InMemoryDataStore()
+
+
+def get_data_store() -> DataStore:
+    settings = get_settings()
+    if settings.supabase_configured and settings.environment != "test":
+        return SupabaseDataStore(settings)
+    return _in_memory_store
+
+
+def reset_in_memory_store() -> None:
+    global _in_memory_store
+    _in_memory_store = InMemoryDataStore()

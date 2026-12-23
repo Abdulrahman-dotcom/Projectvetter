@@ -18,16 +18,29 @@ class Settings(BaseSettings):
     environment: Literal["local", "test", "staging", "production"] = "local"
     log_level: str = "INFO"
     # Comma-separated list of allowed browser origins for CORS.
-    cors_origins: str = Field(default="http://localhost:5173")
+    cors_origins: str = Field(default="http://localhost:5173,http://localhost:4173")
 
-    # Supabase (used from Phase 1)
+    # Supabase
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
+    supabase_jwt_secret: str = ""
+    storage_bucket: str = "chapters"
+
+    # Local/test only: allows dev sign-in tokens when running without live Supabase keys.
+    # Ignored in staging and production.
+    dev_auth_secret: str = ""
+
+    # Fallback cap if DB app_config is not yet populated.
+    default_max_upload_mb: int = 10
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def supabase_configured(self) -> bool:
+        return bool(self.supabase_url and self.supabase_anon_key)
 
 
 @lru_cache

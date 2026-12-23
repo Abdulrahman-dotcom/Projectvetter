@@ -1,0 +1,66 @@
+from fastapi import APIRouter, Depends, File, UploadFile, status
+
+from app.auth.jwt import CurrentUser, get_current_user
+from app.db.repository import DataStore, get_data_store
+from app.schemas.project import ChapterResponse, ChapterUpdate, ChapterVersionResponse
+from app.services.rate_limit import upload_rate_limiter
+from app.services.upload_security import validate_chapter_upload
+
+router = APIRouter(prefix="/chapters", tags=["chapters"])
+
+
+@router.get("/{chapter_id}", response_model=ChapterResponse)
+async def get_chapter(
+    chapter_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> ChapterResponse:
+    return await store.get_chapter(user, chapter_id)
+
+
+@router.patch("/{chapter_id}", response_model=ChapterResponse)
+async def update_chapter(
+    chapter_id: str,
+    body: ChapterUpdate,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> ChapterResponse:
+    return await store.update_chapter(user, chapter_id, body)
+
+
+@router.get("/{chapter_id}/versions", response_model=list[ChapterVersionResponse])
+async def list_chapter_versions(
+    chapter_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> list[ChapterVersionResponse]:
+    return await store.list_chapter_versions(user, chapter_id)
+
+
+@router.post(
+    "/{chapter_id}/versions",
+    response_model=ChapterVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_chapter(
+    chapter_id: str,
+    file: UploadFile = File(...),  # noqa: B008
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> ChapterVersionResponse:
+    upload_rate_limiter.check(f"upload:{user.user_id}")
+    cfg = await store.get_public_config()
+    raw = await file.read()
+    validated = validate_chapter_upload(
+        filename=file.filename,
+        content=raw,
+        max_upload_mb=cfg.max_upload_mb,
+    )
+    return await store.upload_chapter_version(
+        user=user,
+        chapter_id=chapter_id,
+        filename=validated.filename,
+        file_type=validated.file_type,
+        content=validated.content,
+        content_hash=validated.content_hash,
+    )
