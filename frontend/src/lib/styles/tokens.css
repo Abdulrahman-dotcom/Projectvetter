@@ -1,0 +1,102 @@
+/*
+ * ProjectVetter AI design tokens. The ONLY file allowed to define colours.
+ * Contrast checked against WCAG AA (4.5:1 for body text, 3:1 for large text/UI).
+ */
+:root {
+	/* Royal-blue primary scale */
+	--color-primary-50: #eef2ff;
+	--color-primary-100: #dce4fd;
+	--color-primary-200: #b9c8fb;
+	--color-primary-300: #8da5f5;
+	--color-primary-400: #6283ec;
+	--color-primary-500: #4169e1; /* royal blue, 4.8:1 on white */
+	--color-primary-600: #2f55d4; /* main action colour, 6.2:1 on white */
+	--color-primary-700: #2445b0;
+	--color-primary-800: #1f3a8c;
+	--color-primary-900: #1b306e;
+
+	/* Neutrals */
+	--color-neutral-0: #ffffff;
+	--color-neutral-50: #f7f8fc;
+	--color-neutral-100: #eef0f6;
+	--color-neutral-200: #dde1ea;
+	--color-neutral-300: #c3c9d6;
+	--color-neutral-500: #667085; /* 4.8:1 on white, for secondary text */
+	--color-neutral-700: #344054;
+	--color-neutral-900: #101828;
+
+	/* Semantic */
+	--color-success-50: #ecfdf3;
+	--color-success-700: #067647;
+	--color-warning-50: #fffaeb;
+	--color-warning-700: #b54708;
+	--color-danger-50: #fef3f2;
+	--color-danger-700: #b42318;
+
+	/* Role aliases (components use these) */
+	--color-bg: var(--color-neutral-50);
+	--color-surface: var(--color-neutral-0);
+	--color-surface-muted: var(--color-neutral-100);
+	--color-border: var(--color-neutral-200);
+	--color-text: var(--color-neutral-900);
+	--color-text-muted: var(--color-neutral-500);
+	--color-text-on-primary: var(--color-neutral-0);
+	--color-primary: var(--color-primary-600);
+	--color-primary-hover: var(--color-primary-700);
+	--color-primary-soft: var(--color-primary-50);
+	--color-focus-ring: var(--color-primary-400);
+
+	/* Issue severity */
+	--color-severity-critical: var(--color-danger-700);
+	--color-severity-critical-bg: var(--color-danger-50);
+	--color-severity-major: var(--color-warning-700);
+	--color-severity-major-bg: var(--color-warning-50);
+	--color-severity-minor: var(--color-neutral-700);
+	--color-severity-minor-bg: var(--color-neutral-100);
+
+	/* Typography */
+	--font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif; /* document previews */
+	--text-xs: 0.75rem;
+	--text-sm: 0.875rem;
+	--text-base: 1rem;
+	--text-lg: 1.125rem;
+	--text-xl: 1.375rem;
+	--text-2xl: 1.75rem;
+	--leading-tight: 1.25;
+	--leading-normal: 1.55;
+	--weight-regular: 400;
+	--weight-medium: 500;
+	--weight-semibold: 600;
+	--weight-bold: 700;
+
+	/* Spacing (4-pt scale) */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.25rem;
+	--space-6: 1.5rem;
+	--space-8: 2rem;
+	--space-10: 2.5rem;
+	--space-12: 3rem;
+
+	/* Radius */
+	--radius-sm: 6px;
+	--radius-md: 10px;
+	--radius-lg: 16px;
+	--radius-full: 999px;
+
+	/* Elevation */
+	--shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
+	--shadow-md: 0 4px 12px rgb(16 24 40 / 0.08);
+	--shadow-lg: 0 12px 32px rgb(16 24 40 / 0.12);
+
+	/* Layout */
+	--sidebar-width: 248px;
+	--tabbar-height: 64px;
+	--content-max: 960px;
+	--breakpoint-desktop: 768px; /* reference only; media queries use the literal */
+
+	--duration-fast: 120ms;
+}
