@@ -1,0 +1,24 @@
+chapter_type: lit_review
+title: Chapter 2 — Literature Review
+description: Evaluates conceptual framing, critical synthesis of prior work, and identification of the research gap.
+criteria:
+  - key: conceptual_and_theoretical
+    label: Conceptual & Theoretical Framework
+    weight: 20
+    guidance: Checks that key concepts and relevant theories are clearly defined and linked to the project topic.
+  - key: critical_synthesis
+    label: Critical Synthesis (Not Just Summaries)
+    weight: 25
+    guidance: Checks that prior studies are compared, contrasted, and critiqued rather than listed one after another.
+  - key: research_gap
+    label: Clear Research Gap
+    weight: 20
+    guidance: Checks that the chapter concludes by showing what existing studies missed and how this project addresses that gap.
+  - key: citation_quality
+    label: Citation Currency & Consistency
+    weight: 20
+    guidance: Checks for recent, credible academic sources and consistent in-text citation formatting.
+  - key: structure_and_language
+    label: Thematic Organisation & Academic Tone
+    weight: 15
+    guidance: Checks logical thematic subheadings, smooth transitions, and formal academic writing.

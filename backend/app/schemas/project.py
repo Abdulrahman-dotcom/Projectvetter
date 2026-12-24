@@ -46,6 +46,7 @@ class ChapterVersionResponse(BaseModel):
     size_bytes: int = Field(gt=0)
     text_hash: str
     uploaded_at: datetime
+    job_id: str | None = None
 
 
 class ProjectResponse(BaseModel):

@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile, status
 
 from app.auth.jwt import CurrentUser, get_current_user
 from app.db.repository import DataStore, get_data_store
+from app.jobs.queue import JobQueue, get_job_queue
+from app.jobs.worker import run_vet_chapter_job
+from app.llm.factory import get_llm_client
 from app.schemas.project import ChapterResponse, ChapterUpdate, ChapterVersionResponse
 from app.services.rate_limit import upload_rate_limiter
 from app.services.upload_security import validate_chapter_upload
@@ -44,9 +47,11 @@ async def list_chapter_versions(
 )
 async def upload_chapter(
     chapter_id: str,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),  # noqa: B008
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
+    queue: JobQueue = Depends(get_job_queue),  # noqa: B008
 ) -> ChapterVersionResponse:
     upload_rate_limiter.check(f"upload:{user.user_id}")
     cfg = await store.get_public_config()
@@ -56,7 +61,7 @@ async def upload_chapter(
         content=raw,
         max_upload_mb=cfg.max_upload_mb,
     )
-    return await store.upload_chapter_version(
+    version = await store.upload_chapter_version(
         user=user,
         chapter_id=chapter_id,
         filename=validated.filename,
@@ -64,3 +69,21 @@ async def upload_chapter(
         content=validated.content,
         content_hash=validated.content_hash,
     )
+    await store.set_chapter_status(user, chapter_id, "vetting")
+    job = await queue.enqueue(
+        user_id=user.user_id,
+        job_type="vet_chapter",
+        payload={"chapter_id": chapter_id, "version_id": version.id},
+        idempotency_key=f"vet:{version.id}",
+    )
+    background_tasks.add_task(
+        run_vet_chapter_job,
+        job_id=job.id,
+        user=user,
+        chapter_id=chapter_id,
+        version_id=version.id,
+        store=store,
+        queue=queue,
+        llm=get_llm_client(),
+    )
+    return version.model_copy(update={"job_id": job.id})

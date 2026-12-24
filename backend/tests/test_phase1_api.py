@@ -137,7 +137,7 @@ def test_project_setup_chapters_and_uploads(api: TestClient) -> None:
     assert v2.json()["file_type"] == "pdf"
 
     ch1_after = api.get(f"/api/v1/chapters/{ch1_id}", headers=headers).json()
-    assert ch1_after["status"] == "uploaded"
+    assert ch1_after["status"] in ("uploaded", "vetting", "needs_fixes", "ready")
     assert ch1_after["current_version_id"] == v2.json()["id"]
 
     versions = api.get(f"/api/v1/chapters/{ch1_id}/versions", headers=headers).json()

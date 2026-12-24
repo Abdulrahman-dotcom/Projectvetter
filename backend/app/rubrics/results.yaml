@@ -1,0 +1,24 @@
+chapter_type: results
+title: Chapter 4 — Results and Discussion
+description: Evaluates clear presentation of findings, honest interpretation, and connection back to objectives and literature.
+criteria:
+  - key: data_presentation
+    label: Clear Presentation of Results
+    weight: 25
+    guidance: Checks that tables, figures, and metrics are clearly labelled, accurate, and explained in the text.
+  - key: objective_alignment
+    label: Alignment with Objectives / Hypotheses
+    weight: 20
+    guidance: Checks that every objective or research question from Chapter 1 is answered by the findings.
+  - key: discussion_depth
+    label: Depth of Discussion & Literature Comparison
+    weight: 25
+    guidance: Checks that results are interpreted (not just repeated) and compared against studies cited in Chapter 2.
+  - key: honesty_and_limitations
+    label: Analytical Rigour & Honesty
+    weight: 15
+    guidance: Checks that anomalies, unexpected outcomes, or limitations in the data are acknowledged honestly.
+  - key: structure_and_language
+    label: Flow, Tone & Grammar
+    weight: 15
+    guidance: Checks logical ordering of findings, objective tone, and error-free academic prose.

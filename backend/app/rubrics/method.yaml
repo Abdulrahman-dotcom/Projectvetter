@@ -1,0 +1,24 @@
+chapter_type: method
+title: Chapter 3 — Methodology
+description: Evaluates research/system design, reproducibility, data collection, and analysis plan.
+criteria:
+  - key: design_alignment
+    label: Research / System Design Alignment
+    weight: 25
+    guidance: Checks that the chosen design (experimental, survey, case study, software/hardware build) directly answers the Chapter 1 objectives.
+  - key: data_and_sampling
+    label: Population, Sampling or Dataset Details
+    weight: 20
+    guidance: Checks that sample size, sampling technique, instruments, or system inputs are justified clearly.
+  - key: procedure_reproducibility
+    label: Step-by-Step Reproducibility
+    weight: 25
+    guidance: Checks that another researcher could repeat the experiment, survey, or implementation from the description given.
+  - key: validity_and_ethics
+    label: Validity, Reliability & Ethics
+    weight: 15
+    guidance: Checks how accuracy, testing, bias control, or participant consent/ethics are addressed.
+  - key: structure_and_language
+    label: Clarity, Diagrams & Academic Tone
+    weight: 15
+    guidance: Checks clear subsectioning, proper referencing of figures/tables, and clear past/planned tense consistency.

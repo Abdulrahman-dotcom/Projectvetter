@@ -1,0 +1,24 @@
+chapter_type: intro
+title: Chapter 1 — Introduction
+description: Evaluates problem framing, clear objectives, scope, and academic grounding.
+criteria:
+  - key: background_and_problem
+    label: Background & Problem Statement
+    weight: 25
+    guidance: Checks that the context narrows logically into a specific, researchable problem statement backed by evidence rather than vague claims.
+  - key: objectives_and_questions
+    label: Aim, Objectives & Research Questions
+    weight: 25
+    guidance: Checks that the broad aim and specific objectives are SMART, measurable, and aligned with any research questions or hypotheses.
+  - key: significance_and_scope
+    label: Significance, Scope & Limitations
+    weight: 15
+    guidance: Checks that the study clearly states who benefits, the boundaries of the work, and honest limitations.
+  - key: citations_and_evidence
+    label: Citations & Grounding
+    weight: 15
+    guidance: Checks that factual claims and statistics in the background carry proper in-text citations in a consistent style.
+  - key: structure_and_language
+    label: Structure, Academic Tone & Grammar
+    weight: 20
+    guidance: Checks section numbering, flow between subsections, objective academic voice, and clear grammar.

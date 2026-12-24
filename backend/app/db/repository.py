@@ -19,6 +19,8 @@ from app.config import Settings, get_settings
 from app.schemas.config import (
     DEFAULT_CHAPTERS,
     ChapterDefault,
+    ChapterStatus,
+    ChapterType,
     FileType,
     PublicConfigResponse,
 )
@@ -30,6 +32,12 @@ from app.schemas.project import (
     ProjectCreate,
     ProjectResponse,
     ProjectUpdate,
+)
+from app.schemas.vetting import (
+    RubricScoreItem,
+    VettingIssueResponse,
+    VettingOutput,
+    VettingReportResponse,
 )
 
 
@@ -72,6 +80,64 @@ class DataStore(Protocol):
         self, user: CurrentUser, chapter_id: str
     ) -> list[ChapterVersionResponse]: ...
 
+    async def get_version_bytes(
+        self, user: CurrentUser, version_id: str
+    ) -> tuple[ChapterVersionResponse, bytes]: ...
+
+    async def set_chapter_status(
+        self, user: CurrentUser, chapter_id: str, new_status: ChapterStatus
+    ) -> ChapterResponse: ...
+
+    async def find_cached_report(
+        self,
+        *,
+        user: CurrentUser,
+        text_hash: str,
+        chapter_type: ChapterType,
+        prompt_version: str,
+    ) -> VettingReportResponse | None: ...
+
+    async def clone_cached_report(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        version_id: str,
+        cached: VettingReportResponse,
+    ) -> VettingReportResponse: ...
+
+    async def save_vetting_report(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        version_id: str,
+        chapter_type: ChapterType,
+        text_hash: str,
+        output: VettingOutput,
+        model: str,
+        prompt_version: str,
+        tokens_in: int,
+        tokens_out: int,
+    ) -> VettingReportResponse: ...
+
+    async def get_latest_report(
+        self, user: CurrentUser, chapter_id: str
+    ) -> VettingReportResponse | None: ...
+
+    async def get_version_report(
+        self, user: CurrentUser, version_id: str
+    ) -> VettingReportResponse | None: ...
+
+    async def mark_chapter_ready(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        ready: bool,
+        acknowledge_below_threshold: bool,
+    ) -> ChapterResponse: ...
+
 
 class InMemoryDataStore:
     """In-memory repository used in tests and local dev when Supabase keys are unset."""
@@ -89,7 +155,10 @@ class InMemoryDataStore:
         self._projects: dict[str, ProjectResponse] = {}
         self._chapters: dict[str, ChapterResponse] = {}
         self._versions: dict[str, ChapterVersionResponse] = {}
+        self._version_paths: dict[str, str] = {}
         self._storage: dict[str, bytes] = {}
+        self._reports: dict[str, VettingReportResponse] = {}
+        self._report_cache_keys: dict[tuple[str, str, str, str], str] = {}
 
     async def get_public_config(self) -> PublicConfigResponse:
         defaults = [
@@ -135,9 +204,14 @@ class InMemoryDataStore:
         version_ids = [vid for vid, v in self._versions.items() if v.chapter_id in chapter_ids]
         for vid in version_ids:
             self._versions.pop(vid, None)
+            self._version_paths.pop(vid, None)
+        for rid in [r.id for r in self._reports.values() if r.chapter_id in chapter_ids]:
+            self._reports.pop(rid, None)
+        for cache_key in [k for k in self._report_cache_keys if k[0] == user.user_id]:
+            self._report_cache_keys.pop(cache_key, None)
         prefix = f"{user.user_id}/"
-        for key in [k for k in self._storage if k.startswith(prefix)]:
-            self._storage.pop(key, None)
+        for storage_key in [k for k in self._storage if k.startswith(prefix)]:
+            self._storage.pop(storage_key, None)
 
     def _chapters_for_project(self, project_id: str) -> list[ChapterResponse]:
         return sorted(
@@ -265,6 +339,7 @@ class InMemoryDataStore:
             uploaded_at=now,
         )
         self._versions[version.id] = version
+        self._version_paths[version.id] = storage_path
         self._chapters[chapter_id] = chapter.model_copy(
             update={
                 "status": "uploaded",
@@ -283,6 +358,211 @@ class InMemoryDataStore:
             key=lambda v: v.version_no,
             reverse=True,
         )
+
+    async def get_version_bytes(
+        self, user: CurrentUser, version_id: str
+    ) -> tuple[ChapterVersionResponse, bytes]:
+        version = self._versions.get(version_id)
+        if version is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Version not found.")
+        self._require_chapter(user, version.chapter_id)
+        path = self._version_paths[version_id]
+        return version, self._storage[path]
+
+    async def set_chapter_status(
+        self, user: CurrentUser, chapter_id: str, new_status: ChapterStatus
+    ) -> ChapterResponse:
+        chapter = self._require_chapter(user, chapter_id)
+        updated = chapter.model_copy(update={"status": new_status, "updated_at": datetime.now(UTC)})
+        self._chapters[chapter_id] = updated
+        return updated
+
+    async def find_cached_report(
+        self,
+        *,
+        user: CurrentUser,
+        text_hash: str,
+        chapter_type: ChapterType,
+        prompt_version: str,
+    ) -> VettingReportResponse | None:
+        report_id = self._report_cache_keys.get(
+            (user.user_id, text_hash, chapter_type, prompt_version)
+        )
+        return self._reports.get(report_id) if report_id else None
+
+    async def clone_cached_report(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        version_id: str,
+        cached: VettingReportResponse,
+    ) -> VettingReportResponse:
+        chapter = self._require_chapter(user, chapter_id)
+        version = self._versions[version_id]
+        threshold = int(self._config["ready_score_threshold"])
+        new_id = str(uuid.uuid4())
+        cloned_issues = [
+            issue.model_copy(update={"id": str(uuid.uuid4()), "report_id": new_id})
+            for issue in cached.issues
+        ]
+        now = datetime.now(UTC)
+        report = cached.model_copy(
+            update={
+                "id": new_id,
+                "chapter_version_id": version_id,
+                "chapter_id": chapter_id,
+                "version_no": version.version_no,
+                "ready_score_threshold": threshold,
+                "issues": cloned_issues,
+                "cached": True,
+                "created_at": now,
+            }
+        )
+        self._reports[report.id] = report
+        new_status: ChapterStatus = "ready" if report.overall_score >= threshold else "needs_fixes"
+        self._chapters[chapter_id] = chapter.model_copy(
+            update={
+                "status": new_status,
+                "marked_ready_manually": False,
+                "updated_at": now,
+            }
+        )
+        return report
+
+    async def save_vetting_report(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        version_id: str,
+        chapter_type: ChapterType,
+        text_hash: str,
+        output: VettingOutput,
+        model: str,
+        prompt_version: str,
+        tokens_in: int,  # noqa: ARG002
+        tokens_out: int,  # noqa: ARG002
+    ) -> VettingReportResponse:
+        chapter = self._require_chapter(user, chapter_id)
+        version = self._versions[version_id]
+        threshold = int(self._config["ready_score_threshold"])
+        report_id = str(uuid.uuid4())
+        now = datetime.now(UTC)
+
+        issues = [
+            VettingIssueResponse(
+                id=str(uuid.uuid4()),
+                report_id=report_id,
+                severity=item.severity,
+                category=item.category,
+                location_hint=item.location_hint,
+                explanation=item.explanation,
+                suggested_fix=item.suggested_fix,
+                status="open",
+            )
+            for item in output.issues
+        ]
+        report = VettingReportResponse(
+            id=report_id,
+            chapter_version_id=version_id,
+            chapter_id=chapter_id,
+            version_no=version.version_no,
+            overall_score=output.overall_score,
+            ready_score_threshold=threshold,
+            rubric_scores=output.rubric_scores,
+            summary=output.summary,
+            issues=issues,
+            model=model,
+            prompt_version=prompt_version,
+            detail_level="full",
+            cached=False,
+            created_at=now,
+        )
+        self._reports[report.id] = report
+        if model != "honesty-guardrail":
+            self._report_cache_keys[(user.user_id, text_hash, chapter_type, prompt_version)] = (
+                report.id
+            )
+
+        new_status: ChapterStatus = "ready" if output.overall_score >= threshold else "needs_fixes"
+        self._chapters[chapter_id] = chapter.model_copy(
+            update={
+                "status": new_status,
+                "marked_ready_manually": False,
+                "updated_at": now,
+            }
+        )
+        return report
+
+    async def get_latest_report(
+        self, user: CurrentUser, chapter_id: str
+    ) -> VettingReportResponse | None:
+        self._require_chapter(user, chapter_id)
+        matching = [r for r in self._reports.values() if r.chapter_id == chapter_id]
+        if not matching:
+            return None
+        matching.sort(key=lambda r: (r.version_no, r.created_at), reverse=True)
+        return matching[0]
+
+    async def get_version_report(
+        self, user: CurrentUser, version_id: str
+    ) -> VettingReportResponse | None:
+        version = self._versions.get(version_id)
+        if version is None:
+            return None
+        self._require_chapter(user, version.chapter_id)
+        for report in self._reports.values():
+            if report.chapter_version_id == version_id:
+                return report
+        return None
+
+    async def mark_chapter_ready(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        ready: bool,
+        acknowledge_below_threshold: bool,
+    ) -> ChapterResponse:
+        chapter = self._require_chapter(user, chapter_id)
+        latest = await self.get_latest_report(user, chapter_id)
+        threshold = int(self._config["ready_score_threshold"])
+        if ready:
+            if latest is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Upload and review this chapter before marking it ready.",
+                )
+            below = latest.overall_score < threshold
+            if below and not acknowledge_below_threshold:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"This chapter scored {latest.overall_score}%, which is below the "
+                        f"recommended {threshold}%. Confirm that you want to mark it ready anyway."
+                    ),
+                )
+            updated = chapter.model_copy(
+                update={
+                    "status": "ready",
+                    "marked_ready_manually": below,
+                    "updated_at": datetime.now(UTC),
+                }
+            )
+        else:
+            fallback: ChapterStatus = (
+                "needs_fixes" if latest and latest.overall_score < threshold else "uploaded"
+            )
+            updated = chapter.model_copy(
+                update={
+                    "status": fallback,
+                    "marked_ready_manually": False,
+                    "updated_at": datetime.now(UTC),
+                }
+            )
+        self._chapters[chapter_id] = updated
+        return updated
 
 
 class SupabaseDataStore:
@@ -633,6 +913,310 @@ class SupabaseDataStore:
             )
             rows = self._check(res)
             return [ChapterVersionResponse.model_validate(r) for r in rows]
+
+    async def get_version_bytes(
+        self, user: CurrentUser, version_id: str
+    ) -> tuple[ChapterVersionResponse, bytes]:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/chapter_versions",
+                headers=self._user_headers(user),
+                params={"id": f"eq.{version_id}", "select": "*"},
+            )
+            rows = self._check(res)
+            if not rows:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Version not found."
+                )
+            row = rows[0]
+            version = ChapterVersionResponse.model_validate(row)
+            file_res = await client.get(
+                f"{self._base}/storage/v1/object/{self._bucket}/{row['storage_path']}",
+                headers={
+                    "apikey": self._anon_key,
+                    "Authorization": f"Bearer {user.access_token}",
+                },
+            )
+            if file_res.status_code >= 400:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Could not download the uploaded chapter file for review.",
+                )
+            return version, file_res.content
+
+    async def set_chapter_status(
+        self, user: CurrentUser, chapter_id: str, new_status: ChapterStatus
+    ) -> ChapterResponse:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.patch(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                params={"id": f"eq.{chapter_id}"},
+                json={"status": new_status},
+            )
+            rows = self._check(res)
+            if not rows:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Chapter not found."
+                )
+            return ChapterResponse.model_validate(rows[0])
+
+    async def _hydrate_report(
+        self,
+        client: httpx.AsyncClient,
+        user: CurrentUser,
+        row: dict[str, Any],
+        chapter_id: str,
+        version_no: int,
+        threshold: int,
+        cached: bool = False,
+    ) -> VettingReportResponse:
+        iss_res = await client.get(
+            f"{self._base}/rest/v1/issues",
+            headers=self._user_headers(user),
+            params={"report_id": f"eq.{row['id']}", "select": "*"},
+        )
+        issues = [VettingIssueResponse.model_validate(i) for i in self._check(iss_res)]
+        return VettingReportResponse(
+            id=row["id"],
+            chapter_version_id=row["chapter_version_id"],
+            chapter_id=chapter_id,
+            version_no=version_no,
+            overall_score=int(row["overall_score"]),
+            ready_score_threshold=threshold,
+            rubric_scores=[RubricScoreItem.model_validate(s) for s in row["rubric_scores"]],
+            summary=row["summary"],
+            issues=issues,
+            model=row["model"],
+            prompt_version=row["prompt_version"],
+            detail_level=row.get("detail_level", "full"),
+            cached=cached,
+            created_at=row["created_at"],
+        )
+
+    async def find_cached_report(
+        self,
+        *,
+        user: CurrentUser,
+        text_hash: str,
+        chapter_type: ChapterType,
+        prompt_version: str,
+    ) -> VettingReportResponse | None:
+        cfg = await self.get_public_config()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/vetting_reports",
+                headers=self._user_headers(user),
+                params={
+                    "user_id": f"eq.{user.user_id}",
+                    "text_hash": f"eq.{text_hash}",
+                    "chapter_type": f"eq.{chapter_type}",
+                    "prompt_version": f"eq.{prompt_version}",
+                    "order": "created_at.desc",
+                    "limit": "1",
+                    "select": "*",
+                },
+            )
+            rows = self._check(res)
+            if not rows:
+                return None
+            return await self._hydrate_report(
+                client, user, rows[0], "", 1, cfg.ready_score_threshold, cached=True
+            )
+
+    async def clone_cached_report(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        version_id: str,
+        cached: VettingReportResponse,
+    ) -> VettingReportResponse:
+        chapter = await self.get_chapter(user, chapter_id)
+        output = VettingOutput(
+            overall_score=cached.overall_score,
+            rubric_scores=cached.rubric_scores,
+            summary=cached.summary,
+            issues=[
+                {
+                    "severity": i.severity,
+                    "category": i.category,
+                    "location_hint": i.location_hint,
+                    "explanation": i.explanation,
+                    "suggested_fix": i.suggested_fix,
+                }
+                for i in cached.issues
+            ],
+        )
+        saved = await self.save_vetting_report(
+            user=user,
+            chapter_id=chapter_id,
+            version_id=version_id,
+            chapter_type=chapter.chapter_type,
+            text_hash="",
+            output=output,
+            model=cached.model,
+            prompt_version=cached.prompt_version,
+            tokens_in=0,
+            tokens_out=0,
+        )
+        return saved.model_copy(update={"cached": True})
+
+    async def save_vetting_report(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        version_id: str,
+        chapter_type: ChapterType,
+        text_hash: str,
+        output: VettingOutput,
+        model: str,
+        prompt_version: str,
+        tokens_in: int,
+        tokens_out: int,
+    ) -> VettingReportResponse:
+        cfg = await self.get_public_config()
+        threshold = cfg.ready_score_threshold
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            rep_res = await client.post(
+                f"{self._base}/rest/v1/vetting_reports",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                json={
+                    "chapter_version_id": version_id,
+                    "user_id": user.user_id,
+                    "chapter_type": chapter_type,
+                    "text_hash": text_hash,
+                    "overall_score": output.overall_score,
+                    "rubric_scores": [s.model_dump() for s in output.rubric_scores],
+                    "summary": output.summary,
+                    "model": model,
+                    "prompt_version": prompt_version,
+                    "tokens_in": tokens_in,
+                    "tokens_out": tokens_out,
+                },
+            )
+            rep_row = self._check(rep_res)[0]
+            issues: list[VettingIssueResponse] = []
+            if output.issues:
+                iss_res = await client.post(
+                    f"{self._base}/rest/v1/issues",
+                    headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                    json=[
+                        {
+                            "report_id": rep_row["id"],
+                            "severity": i.severity,
+                            "category": i.category,
+                            "location_hint": i.location_hint,
+                            "explanation": i.explanation,
+                            "suggested_fix": i.suggested_fix,
+                        }
+                        for i in output.issues
+                    ],
+                )
+                issues = [VettingIssueResponse.model_validate(r) for r in self._check(iss_res)]
+
+            new_status: ChapterStatus = (
+                "ready" if output.overall_score >= threshold else "needs_fixes"
+            )
+            await client.patch(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user),
+                params={"id": f"eq.{chapter_id}"},
+                json={"status": new_status, "marked_ready_manually": False},
+            )
+            return VettingReportResponse(
+                id=rep_row["id"],
+                chapter_version_id=version_id,
+                chapter_id=chapter_id,
+                version_no=1,
+                overall_score=output.overall_score,
+                ready_score_threshold=threshold,
+                rubric_scores=output.rubric_scores,
+                summary=output.summary,
+                issues=issues,
+                model=model,
+                prompt_version=prompt_version,
+                detail_level="full",
+                cached=False,
+                created_at=rep_row["created_at"],
+            )
+
+    async def get_latest_report(
+        self, user: CurrentUser, chapter_id: str
+    ) -> VettingReportResponse | None:
+        versions = await self.list_chapter_versions(user, chapter_id)
+        for ver in versions:
+            report = await self.get_version_report(user, ver.id)
+            if report is not None:
+                return report.model_copy(
+                    update={"chapter_id": chapter_id, "version_no": ver.version_no}
+                )
+        return None
+
+    async def get_version_report(
+        self, user: CurrentUser, version_id: str
+    ) -> VettingReportResponse | None:
+        cfg = await self.get_public_config()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/vetting_reports",
+                headers=self._user_headers(user),
+                params={
+                    "chapter_version_id": f"eq.{version_id}",
+                    "order": "created_at.desc",
+                    "limit": "1",
+                    "select": "*",
+                },
+            )
+            rows = self._check(res)
+            if not rows:
+                return None
+            return await self._hydrate_report(
+                client, user, rows[0], "", 1, cfg.ready_score_threshold
+            )
+
+    async def mark_chapter_ready(
+        self,
+        *,
+        user: CurrentUser,
+        chapter_id: str,
+        ready: bool,
+        acknowledge_below_threshold: bool,
+    ) -> ChapterResponse:
+        await self.get_chapter(user, chapter_id)
+        latest = await self.get_latest_report(user, chapter_id)
+        cfg = await self.get_public_config()
+        threshold = cfg.ready_score_threshold
+        if ready:
+            if latest is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Upload and review this chapter before marking it ready.",
+                )
+            below = latest.overall_score < threshold
+            if below and not acknowledge_below_threshold:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"This chapter scored {latest.overall_score}%, which is below the "
+                        f"recommended {threshold}%. Confirm that you want to mark it ready anyway."
+                    ),
+                )
+            payload: dict[str, Any] = {"status": "ready", "marked_ready_manually": below}
+        else:
+            fallback: ChapterStatus = (
+                "needs_fixes" if latest and latest.overall_score < threshold else "uploaded"
+            )
+            payload = {"status": fallback, "marked_ready_manually": False}
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.patch(
+                f"{self._base}/rest/v1/chapters",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                params={"id": f"eq.{chapter_id}"},
+                json=payload,
+            )
+            return ChapterResponse.model_validate(self._check(res)[0])
 
 
 _in_memory_store = InMemoryDataStore()

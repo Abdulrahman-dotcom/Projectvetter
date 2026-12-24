@@ -1,0 +1,24 @@
+chapter_type: conclusion
+title: Chapter 5 — Summary, Conclusion and Recommendations
+description: Evaluates concise synthesis, justified conclusions, practical recommendations, and future work.
+criteria:
+  - key: summary_of_findings
+    label: Concise Summary of Key Findings
+    weight: 25
+    guidance: Checks that the chapter recaps the study's main findings clearly without introducing brand-new data.
+  - key: conclusions_grounded
+    label: Evidence-Based Conclusions
+    weight: 25
+    guidance: Checks that every conclusion follows directly from Chapter 4 results and does not overclaim.
+  - key: recommendations
+    label: Actionable Recommendations
+    weight: 25
+    guidance: Checks that recommendations are specific, realistic, and tied to clear stakeholders and findings.
+  - key: contribution_and_future
+    label: Contribution to Knowledge & Future Work
+    weight: 15
+    guidance: Checks that the project's practical/academic contribution and sensible avenues for further study are stated.
+  - key: structure_and_language
+    label: Closure, Tone & Grammar
+    weight: 10
+    guidance: Checks clean structure, formal closing tone, and polished grammar.

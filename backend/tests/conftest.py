@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.config import get_settings
 from app.db.repository import reset_in_memory_store
+from app.jobs.queue import reset_in_memory_queue
 from app.main import create_app
 from app.services.rate_limit import upload_rate_limiter
 
@@ -21,6 +22,7 @@ def _test_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SUPABASE_ANON_KEY", raising=False)
     get_settings.cache_clear()
     reset_in_memory_store()
+    reset_in_memory_queue()
     upload_rate_limiter.reset()
 
 

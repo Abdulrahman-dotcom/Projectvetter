@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # Fallback cap if DB app_config is not yet populated.
     default_max_upload_mb: int = 10
 
+    # LLM provider (Phase 2). When llm_api_key is unset, FakeLLMClient is used in local/test.
+    llm_provider: Literal["fake", "gemini"] = "fake"
+    llm_api_key: str = ""
+    llm_model: str = "gemini-2.5-flash"
+    llm_max_input_chars: int = 45_000
+    llm_max_output_tokens: int = 2048
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
