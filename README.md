@@ -2,7 +2,7 @@
 
 An **AI pre-supervisor** for final-year university students. A student uploads each project chapter, and **Dr. AI** reviews it against academic standards. It returns a score, a prioritised list of issues and concrete fixes, so the chapter is in better shape before it reaches the human supervisor.
 
-> Status: **Phase 4 (config-driven plans, entitlements, fair-use caps, launch switch & Paystack)** — awaiting approval. See [docs/PROGRESS.md](docs/PROGRESS.md).
+> Status: **MVP complete (Phases 0–5 built & verified)**. See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Repository layout
 
