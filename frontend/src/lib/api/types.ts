@@ -187,6 +187,41 @@ export interface PaymentVerifyResult {
 	message: string;
 }
 
+export interface ChapterReadinessItem {
+	id: string;
+	number: number;
+	title: string;
+	status: ChapterStatus;
+	latest_score: number | null;
+	marked_ready_manually: boolean;
+	below_recommended_threshold: boolean;
+}
+
+export interface ExportItem {
+	id: string;
+	project_id: string;
+	template: string;
+	status: 'queued' | 'processing' | 'completed' | 'failed';
+	formatly_job_id: string | null;
+	integrity: Record<string, string> | null;
+	download_url: string | null;
+	created_at: string;
+}
+
+export interface ProjectReadiness {
+	project_id: string;
+	project_topic: string;
+	unlocked: boolean;
+	ready_count: number;
+	total_chapters: number;
+	ready_score_threshold: number;
+	formatting_enabled: boolean;
+	payments_enabled: boolean;
+	next_unfinished_chapter: ChapterReadinessItem | null;
+	chapters: ChapterReadinessItem[];
+	exports: ExportItem[];
+}
+
 export interface JobStatus {
 	id: string;
 	type: string;

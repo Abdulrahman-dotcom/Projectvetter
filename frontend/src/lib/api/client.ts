@@ -6,11 +6,13 @@ import type {
 	CoachReply,
 	CoachThread,
 	CodeValidation,
+	ExportItem,
 	JobStatus,
 	PaymentVerifyResult,
 	Plan,
 	Profile,
 	Project,
+	ProjectReadiness,
 	PublicConfig,
 	UserEntitlements,
 	VettingReport
@@ -118,6 +120,14 @@ export const api = {
 	}) => request<CheckoutResult>('/checkout', { method: 'POST', body: JSON.stringify(data) }),
 	verifyPayment: (reference: string) =>
 		request<PaymentVerifyResult>(`/payments/${encodeURIComponent(reference)}/verify`),
+
+	getProjectReadiness: (projectId: string) =>
+		request<ProjectReadiness>(`/projects/${projectId}/readiness`),
+	createProjectExport: (projectId: string, template = 'general_academic') =>
+		request<ExportItem>(`/projects/${projectId}/exports`, {
+			method: 'POST',
+			body: JSON.stringify({ template })
+		}),
 	markChapterReady: (
 		chapterId: string,
 		ready: boolean,
