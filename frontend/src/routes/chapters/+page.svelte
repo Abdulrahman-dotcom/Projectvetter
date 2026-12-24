@@ -74,9 +74,16 @@
 						</div>
 						<h2>{chapter.title}</h2>
 						<div class="card-actions">
-							<a class="btn btn-primary" href={`/chapters/${chapter.id}/upload`}>
-								{chapter.status === 'not_started' ? 'Upload draft' : 'Upload new version'}
-							</a>
+							{#if chapter.status === 'needs_fixes' || chapter.status === 'ready'}
+								<a class="btn btn-primary" href={`/chapters/${chapter.id}/results`}>View feedback</a>
+								<a class="btn btn-secondary" href={`/chapters/${chapter.id}/upload`}>
+									Upload new version
+								</a>
+							{:else}
+								<a class="btn btn-primary" href={`/chapters/${chapter.id}/upload`}>
+									{chapter.status === 'not_started' ? 'Upload draft' : 'Upload new version'}
+								</a>
+							{/if}
 						</div>
 					</li>
 				{/each}

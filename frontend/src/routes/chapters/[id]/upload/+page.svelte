@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api/client';
 	import type { Chapter, ChapterVersion } from '$lib/api/types';
@@ -21,6 +22,7 @@
 	let uploadError = $state('');
 	let uploadSuccess = $state('');
 	let uploading = $state(false);
+	let vetting = $state(false);
 	let progress = $state(0);
 
 	async function load() {
@@ -91,6 +93,27 @@
 		pickFile(event.dataTransfer?.files?.[0] ?? null);
 	}
 
+	async function pollJob(jobId: string, targetChapterId: string) {
+		vetting = true;
+		for (let attempt = 0; attempt < 40; attempt += 1) {
+			const job = await api.getJobStatus(jobId);
+			if (job.status === 'completed') {
+				vetting = false;
+				await goto(`/chapters/${targetChapterId}/results`);
+				return;
+			}
+			if (job.status === 'failed') {
+				vetting = false;
+				uploadError =
+					job.last_error || 'Dr. AI could not finish reviewing this file. Please try uploading again.';
+				return;
+			}
+			await new Promise((r) => setTimeout(r, 1000));
+		}
+		vetting = false;
+		uploadSuccess = 'Your file is uploaded and still being reviewed. Check the Results screen shortly.';
+	}
+
 	async function handleUpload() {
 		if (!selectedFile || !chapter) return;
 		uploading = true;
@@ -102,13 +125,18 @@
 				progress = pct;
 			});
 			versions = [created, ...versions];
-			chapter = { ...chapter, status: 'uploaded', current_version_id: created.id };
+			chapter = { ...chapter, status: created.job_id ? 'vetting' : 'uploaded', current_version_id: created.id };
 			selectedFile = null;
-			uploadSuccess = `Version ${created.version_no} uploaded safely. Dr. AI review runs in the next phase.`;
+			uploading = false;
+			if (created.job_id) {
+				await pollJob(created.job_id, chapter.id);
+			} else {
+				uploadSuccess = `Version ${created.version_no} uploaded safely.`;
+			}
 		} catch (err) {
 			uploadError = err instanceof Error ? err.message : 'Upload failed. Please try again.';
-		} finally {
 			uploading = false;
+			vetting = false;
 		}
 	}
 </script>
@@ -200,6 +228,12 @@
 					>
 						<span style={`width: ${progress}%`}></span>
 					</div>
+				{/if}
+
+				{#if vetting}
+					<p class="banner banner-info" role="status">
+						Dr. AI is reading and reviewing your chapter… This usually takes a few seconds.
+					</p>
 				{/if}
 			</section>
 

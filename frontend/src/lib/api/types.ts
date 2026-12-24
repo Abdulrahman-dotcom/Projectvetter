@@ -51,6 +51,56 @@ export interface ChapterVersion {
 	size_bytes: number;
 	text_hash: string;
 	uploaded_at: string;
+	job_id?: string | null;
+}
+
+export type IssueSeverity = 'critical' | 'major' | 'minor';
+
+export interface RubricScoreItem {
+	key: string;
+	label: string;
+	score: number;
+	weight: number;
+	comment: string;
+}
+
+export interface VettingIssue {
+	id: string;
+	report_id: string;
+	severity: IssueSeverity;
+	category: string;
+	location_hint: string;
+	explanation: string;
+	suggested_fix: string;
+	status: 'open' | 'resolved';
+}
+
+export interface VettingReport {
+	id: string;
+	chapter_version_id: string;
+	chapter_id: string;
+	version_no: number;
+	overall_score: number;
+	ready_score_threshold: number;
+	rubric_scores: RubricScoreItem[];
+	summary: string;
+	issues: VettingIssue[];
+	model: string;
+	prompt_version: string;
+	detail_level: 'full' | 'limited';
+	cached: boolean;
+	created_at: string;
+}
+
+export interface JobStatus {
+	id: string;
+	type: string;
+	status: 'pending' | 'running' | 'completed' | 'failed';
+	attempts: number;
+	last_error: string | null;
+	result: Record<string, string> | null;
+	created_at: string;
+	updated_at: string;
 }
 
 export interface Project {

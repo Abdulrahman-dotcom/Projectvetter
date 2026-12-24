@@ -2,9 +2,11 @@ import { auth } from '$lib/stores/auth.svelte';
 import type {
 	Chapter,
 	ChapterVersion,
+	JobStatus,
 	Profile,
 	Project,
-	PublicConfig
+	PublicConfig,
+	VettingReport
 } from './types';
 
 const API_BASE = ((import.meta.env.PUBLIC_API_URL as string | undefined) || 'http://localhost:8000/api/v1').replace(/\/$/, '');
@@ -79,6 +81,21 @@ export const api = {
 		}),
 	listChapterVersions: (chapterId: string) =>
 		request<ChapterVersion[]>(`/chapters/${chapterId}/versions`),
+
+	getLatestReport: (chapterId: string) => request<VettingReport>(`/chapters/${chapterId}/report`),
+	getJobStatus: (jobId: string) => request<JobStatus>(`/jobs/${jobId}`),
+	markChapterReady: (
+		chapterId: string,
+		ready: boolean,
+		acknowledgeBelowThreshold = false
+	) =>
+		request<Chapter>(`/chapters/${chapterId}/mark-ready`, {
+			method: 'POST',
+			body: JSON.stringify({
+				ready,
+				acknowledge_below_threshold: acknowledgeBelowThreshold
+			})
+		}),
 
 	uploadChapterVersion: (
 		chapterId: string,
