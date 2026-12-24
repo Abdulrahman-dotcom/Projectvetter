@@ -5,7 +5,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from app.llm.base import LLMResult
+from app.llm.base import ChatMessage, LLMResult, LLMTextResult
 from app.schemas.vetting import RubricScoreItem, VettingIssueDraft, VettingOutput
 
 T = TypeVar("T", bound=BaseModel)
@@ -151,4 +151,45 @@ class FakeLLMClient:
             model=self.model_name,
             tokens_in=max(100, word_count * 2),
             tokens_out=320,
+        )
+
+    async def generate_text(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[ChatMessage],
+        max_output_tokens: int = 800,  # noqa: ARG002
+    ) -> LLMTextResult:
+        last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        lower = last_user.lower()
+        score_match = re.search(r"Latest score:\s*(\d+)%", system_prompt)
+        score_note = f"Your latest score is {score_match.group(1)}%. " if score_match else ""
+
+        if "citation" in lower or "reference" in lower:
+            reply = (
+                f"{score_note}To strengthen your citations, check every claim or statistic in this "
+                "chapter and add the real source you read in (Author, Year) format. "
+                "Keep the exact same citation style throughout, and make sure each in-text "
+                "citation matches an entry in your reference list."
+            )
+        elif "checklist" in lower or "re-upload" in lower or "reupload" in lower:
+            reply = (
+                f"{score_note}Before you re-upload your revised draft in Word:\n"
+                "1. Fix every Critical issue first.\n"
+                "2. Check that your subsections follow your department's numbering.\n"
+                "3. Verify each claim has a real in-text citation.\n"
+                "4. Save as .docx and upload here to see what improved."
+            )
+        else:
+            reply = (
+                f"{score_note}Start by tackling the highest-severity issue in your report first. "
+                "In Word, locate that section, tighten the main point in your own words, and "
+                "add supporting evidence from your readings. If you paste 1-2 sentences you are "
+                "unsure about, I can suggest how to sharpen them without rewriting your chapter."
+            )
+        return LLMTextResult(
+            text=reply,
+            model=self.model_name,
+            tokens_in=max(60, len(last_user) // 2),
+            tokens_out=len(reply.split()) * 2,
         )

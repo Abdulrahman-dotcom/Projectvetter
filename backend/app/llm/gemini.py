@@ -7,7 +7,7 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from app.llm.base import LLMResult
+from app.llm.base import ChatMessage, LLMResult, LLMTextResult
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -123,3 +123,54 @@ class GeminiLLMClient:
                 tokens_in=tokens_in + r_in,
                 tokens_out=tokens_out + r_out,
             )
+
+    async def generate_text(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[ChatMessage],
+        max_output_tokens: int = 800,
+    ) -> LLMTextResult:
+        url = f"{GEMINI_API_BASE}/{self._model}:generateContent"
+        contents = [
+            {
+                "role": "model" if m.role == "assistant" else "user",
+                "parts": [{"text": m.content}],
+            }
+            for m in messages
+        ]
+        body: dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": contents,
+            "generationConfig": {
+                "temperature": 0.4,
+                "maxOutputTokens": max_output_tokens,
+            },
+        }
+        last_exc: Exception | None = None
+        for attempt in range(self._max_retries):
+            try:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    res = await client.post(url, params={"key": self._api_key}, json=body)
+                if res.status_code in (429, 500, 502, 503, 504):
+                    raise LLMProviderError(f"Transient Gemini error {res.status_code}")
+                if res.status_code >= 400:
+                    raise LLMProviderError(f"Gemini request failed ({res.status_code})")
+                payload = res.json()
+                candidates = payload.get("candidates") or []
+                if not candidates:
+                    raise LLMProviderError("Gemini returned no candidates.")
+                parts = candidates[0].get("content", {}).get("parts") or []
+                text = "".join(p.get("text", "") for p in parts).strip()
+                usage = payload.get("usageMetadata") or {}
+                return LLMTextResult(
+                    text=text,
+                    model=self._model,
+                    tokens_in=int(usage.get("promptTokenCount", 0)),
+                    tokens_out=int(usage.get("candidatesTokenCount", 0)),
+                )
+            except (httpx.HTTPError, LLMProviderError) as exc:
+                last_exc = exc
+                if attempt + 1 < self._max_retries:
+                    await asyncio.sleep(0.5 * (2**attempt))
+        raise LLMProviderError(f"Gemini chat failed after {self._max_retries} attempts: {last_exc}")

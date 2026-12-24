@@ -16,6 +16,7 @@ from fastapi import HTTPException, status
 
 from app.auth.jwt import CurrentUser
 from app.config import Settings, get_settings
+from app.schemas.coach import CoachMessageResponse, CoachRole
 from app.schemas.config import (
     DEFAULT_CHAPTERS,
     ChapterDefault,
@@ -35,6 +36,7 @@ from app.schemas.project import (
 )
 from app.schemas.vetting import (
     RubricScoreItem,
+    VersionComparison,
     VettingIssueResponse,
     VettingOutput,
     VettingReportResponse,
@@ -104,6 +106,7 @@ class DataStore(Protocol):
         chapter_id: str,
         version_id: str,
         cached: VettingReportResponse,
+        comparison: VersionComparison | None = None,
     ) -> VettingReportResponse: ...
 
     async def save_vetting_report(
@@ -119,6 +122,7 @@ class DataStore(Protocol):
         prompt_version: str,
         tokens_in: int,
         tokens_out: int,
+        comparison: VersionComparison | None = None,
     ) -> VettingReportResponse: ...
 
     async def get_latest_report(
@@ -137,6 +141,21 @@ class DataStore(Protocol):
         ready: bool,
         acknowledge_below_threshold: bool,
     ) -> ChapterResponse: ...
+
+    async def list_coach_messages(
+        self, user: CurrentUser, chapter_id: str
+    ) -> list[CoachMessageResponse]: ...
+
+    async def add_coach_message(
+        self,
+        *,
+        user: CurrentUser,
+        project_id: str,
+        chapter_id: str,
+        role: CoachRole,
+        content: str,
+        tokens: int = 0,
+    ) -> CoachMessageResponse: ...
 
 
 class InMemoryDataStore:
@@ -159,6 +178,7 @@ class InMemoryDataStore:
         self._storage: dict[str, bytes] = {}
         self._reports: dict[str, VettingReportResponse] = {}
         self._report_cache_keys: dict[tuple[str, str, str, str], str] = {}
+        self._coach_messages: dict[str, list[CoachMessageResponse]] = {}
 
     async def get_public_config(self) -> PublicConfigResponse:
         defaults = [
@@ -201,6 +221,7 @@ class InMemoryDataStore:
         chapter_ids = [cid for cid, c in self._chapters.items() if c.project_id in project_ids]
         for cid in chapter_ids:
             self._chapters.pop(cid, None)
+            self._coach_messages.pop(cid, None)
         version_ids = [vid for vid, v in self._versions.items() if v.chapter_id in chapter_ids]
         for vid in version_ids:
             self._versions.pop(vid, None)
@@ -397,6 +418,7 @@ class InMemoryDataStore:
         chapter_id: str,
         version_id: str,
         cached: VettingReportResponse,
+        comparison: VersionComparison | None = None,
     ) -> VettingReportResponse:
         chapter = self._require_chapter(user, chapter_id)
         version = self._versions[version_id]
@@ -415,6 +437,7 @@ class InMemoryDataStore:
                 "version_no": version.version_no,
                 "ready_score_threshold": threshold,
                 "issues": cloned_issues,
+                "comparison": comparison,
                 "cached": True,
                 "created_at": now,
             }
@@ -443,6 +466,7 @@ class InMemoryDataStore:
         prompt_version: str,
         tokens_in: int,  # noqa: ARG002
         tokens_out: int,  # noqa: ARG002
+        comparison: VersionComparison | None = None,
     ) -> VettingReportResponse:
         chapter = self._require_chapter(user, chapter_id)
         version = self._versions[version_id]
@@ -473,6 +497,7 @@ class InMemoryDataStore:
             rubric_scores=output.rubric_scores,
             summary=output.summary,
             issues=issues,
+            comparison=comparison,
             model=model,
             prompt_version=prompt_version,
             detail_level="full",
@@ -563,6 +588,34 @@ class InMemoryDataStore:
             )
         self._chapters[chapter_id] = updated
         return updated
+
+    async def list_coach_messages(
+        self, user: CurrentUser, chapter_id: str
+    ) -> list[CoachMessageResponse]:
+        self._require_chapter(user, chapter_id)
+        return list(self._coach_messages.get(chapter_id, []))
+
+    async def add_coach_message(
+        self,
+        *,
+        user: CurrentUser,
+        project_id: str,
+        chapter_id: str,
+        role: CoachRole,
+        content: str,
+        tokens: int = 0,  # noqa: ARG002
+    ) -> CoachMessageResponse:
+        self._require_chapter(user, chapter_id)
+        msg = CoachMessageResponse(
+            id=str(uuid.uuid4()),
+            project_id=project_id,
+            chapter_id=chapter_id,
+            role=role,
+            content=content,
+            created_at=datetime.now(UTC),
+        )
+        self._coach_messages.setdefault(chapter_id, []).append(msg)
+        return msg
 
 
 class SupabaseDataStore:
@@ -987,6 +1040,11 @@ class SupabaseDataStore:
             rubric_scores=[RubricScoreItem.model_validate(s) for s in row["rubric_scores"]],
             summary=row["summary"],
             issues=issues,
+            comparison=(
+                VersionComparison.model_validate(row["comparison"])
+                if row.get("comparison")
+                else None
+            ),
             model=row["model"],
             prompt_version=row["prompt_version"],
             detail_level=row.get("detail_level", "full"),
@@ -1031,6 +1089,7 @@ class SupabaseDataStore:
         chapter_id: str,
         version_id: str,
         cached: VettingReportResponse,
+        comparison: VersionComparison | None = None,
     ) -> VettingReportResponse:
         chapter = await self.get_chapter(user, chapter_id)
         output = VettingOutput(
@@ -1059,6 +1118,7 @@ class SupabaseDataStore:
             prompt_version=cached.prompt_version,
             tokens_in=0,
             tokens_out=0,
+            comparison=comparison,
         )
         return saved.model_copy(update={"cached": True})
 
@@ -1075,6 +1135,7 @@ class SupabaseDataStore:
         prompt_version: str,
         tokens_in: int,
         tokens_out: int,
+        comparison: VersionComparison | None = None,
     ) -> VettingReportResponse:
         cfg = await self.get_public_config()
         threshold = cfg.ready_score_threshold
@@ -1090,6 +1151,7 @@ class SupabaseDataStore:
                     "overall_score": output.overall_score,
                     "rubric_scores": [s.model_dump() for s in output.rubric_scores],
                     "summary": output.summary,
+                    "comparison": comparison.model_dump() if comparison else None,
                     "model": model,
                     "prompt_version": prompt_version,
                     "tokens_in": tokens_in,
@@ -1135,6 +1197,7 @@ class SupabaseDataStore:
                 rubric_scores=output.rubric_scores,
                 summary=output.summary,
                 issues=issues,
+                comparison=comparison,
                 model=model,
                 prompt_version=prompt_version,
                 detail_level="full",
@@ -1217,6 +1280,48 @@ class SupabaseDataStore:
                 json=payload,
             )
             return ChapterResponse.model_validate(self._check(res)[0])
+
+    async def list_coach_messages(
+        self, user: CurrentUser, chapter_id: str
+    ) -> list[CoachMessageResponse]:
+        await self.get_chapter(user, chapter_id)
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/coach_messages",
+                headers=self._user_headers(user),
+                params={
+                    "chapter_id": f"eq.{chapter_id}",
+                    "select": "*",
+                    "order": "created_at.asc",
+                },
+            )
+            return [CoachMessageResponse.model_validate(r) for r in self._check(res)]
+
+    async def add_coach_message(
+        self,
+        *,
+        user: CurrentUser,
+        project_id: str,
+        chapter_id: str,
+        role: CoachRole,
+        content: str,
+        tokens: int = 0,
+    ) -> CoachMessageResponse:
+        await self.get_chapter(user, chapter_id)
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/coach_messages",
+                headers=self._user_headers(user, {"Prefer": "return=representation"}),
+                json={
+                    "user_id": user.user_id,
+                    "project_id": project_id,
+                    "chapter_id": chapter_id,
+                    "role": role,
+                    "content": content,
+                    "tokens": tokens,
+                },
+            )
+            return CoachMessageResponse.model_validate(self._check(res)[0])
 
 
 _in_memory_store = InMemoryDataStore()

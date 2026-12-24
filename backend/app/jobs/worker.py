@@ -7,7 +7,9 @@ from app.config import get_settings
 from app.db.repository import DataStore
 from app.jobs.queue import JobQueue
 from app.llm.base import LLMClient
+from app.schemas.vetting import VettingIssueDraft, VettingOutput
 from app.services.parsing.dispatcher import parse_chapter
+from app.services.vetting.comparison import compare_reports
 from app.services.vetting.engine import PROMPT_VERSION, vet_parsed_chapter
 
 logger = logging.getLogger("projectvetter.worker")
@@ -23,7 +25,7 @@ async def run_vet_chapter_job(
     queue: JobQueue,
     llm: LLMClient,
 ) -> None:
-    """Parse a chapter version, run (or reuse cached) vetting, and update chapter status."""
+    """Parse a chapter version, vet (or reuse cache), compare with prior version, and save."""
     settings = get_settings()
     try:
         chapter = await store.get_chapter(user, chapter_id)
@@ -31,6 +33,7 @@ async def run_vet_chapter_job(
         if project is None:
             raise RuntimeError("Active project not found for vetting job.")
 
+        previous_report = await store.get_latest_report(user, chapter_id)
         version, raw_bytes = await store.get_version_bytes(user, version_id)
         parsed = parse_chapter(version.file_type, raw_bytes)
 
@@ -42,11 +45,32 @@ async def run_vet_chapter_job(
             prompt_version=PROMPT_VERSION,
         )
         if cached is not None and not parsed.is_too_short and not parsed.is_likely_scanned:
+            cached_output = VettingOutput(
+                overall_score=cached.overall_score,
+                rubric_scores=cached.rubric_scores,
+                summary=cached.summary,
+                issues=[
+                    VettingIssueDraft(
+                        severity=i.severity,
+                        category=i.category,
+                        location_hint=i.location_hint,
+                        explanation=i.explanation,
+                        suggested_fix=i.suggested_fix,
+                    )
+                    for i in cached.issues
+                ],
+            )
+            comparison = (
+                compare_reports(previous_report, cached_output)
+                if previous_report is not None
+                else None
+            )
             report = await store.clone_cached_report(
                 user=user,
                 chapter_id=chapter_id,
                 version_id=version_id,
                 cached=cached,
+                comparison=comparison,
             )
             await queue.mark_completed(job_id, {"report_id": report.id, "cached": "true"})
             return
@@ -61,6 +85,11 @@ async def run_vet_chapter_job(
             max_input_chars=settings.llm_max_input_chars,
             max_output_tokens=settings.llm_max_output_tokens,
         )
+        comparison = (
+            compare_reports(previous_report, run_result.output)
+            if previous_report is not None
+            else None
+        )
         report = await store.save_vetting_report(
             user=user,
             chapter_id=chapter_id,
@@ -72,6 +101,7 @@ async def run_vet_chapter_job(
             prompt_version=run_result.prompt_version,
             tokens_in=run_result.tokens_in,
             tokens_out=run_result.tokens_out,
+            comparison=comparison,
         )
         await queue.mark_completed(job_id, {"report_id": report.id, "cached": "false"})
     except Exception as exc:

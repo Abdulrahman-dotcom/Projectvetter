@@ -44,6 +44,15 @@ class VettingIssueResponse(BaseModel):
     status: IssueStatus = "open"
 
 
+class VersionComparison(BaseModel):
+    previous_version_no: int = Field(ge=1)
+    previous_score: int = Field(ge=0, le=100)
+    score_delta: int
+    improved: list[str] = Field(default_factory=list)
+    still_open: list[str] = Field(default_factory=list)
+    new_issues: list[str] = Field(default_factory=list)
+
+
 class VettingReportResponse(BaseModel):
     id: str
     chapter_version_id: str
@@ -54,6 +63,7 @@ class VettingReportResponse(BaseModel):
     rubric_scores: list[RubricScoreItem]
     summary: str
     issues: list[VettingIssueResponse]
+    comparison: VersionComparison | None = None
     model: str
     prompt_version: str
     detail_level: Literal["full", "limited"] = "full"
