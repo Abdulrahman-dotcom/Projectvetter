@@ -126,6 +126,67 @@ export interface CoachReply {
 	assistant_message: CoachMessage;
 }
 
+export interface Plan {
+	id: string;
+	code: string;
+	name: string;
+	description: string;
+	price_kobo: number;
+	price_ngn: number;
+	per_chapter_ngn: number | null;
+	scope: 'account' | 'chapter' | 'project';
+	is_highlighted: boolean;
+	allows_instalments: boolean;
+	features: string[];
+}
+
+export interface UserEntitlements {
+	in_launch_mode: boolean;
+	payments_enabled: boolean;
+	free_period_ends_at: string | null;
+	active_plan_code: string;
+	active_plan_name: string;
+	is_founding_student: boolean;
+	founding_discount_available: boolean;
+	founding_discount_pct: number;
+	referral_code: string | null;
+	vet_runs_limit_per_chapter_day: number | null;
+	coach_messages_used_today: number;
+	coach_messages_limit_day: number | null;
+	exports_used: number;
+	exports_limit: number | null;
+}
+
+export interface CodeValidation {
+	valid: boolean;
+	code: string;
+	kind: 'referral' | 'promo' | 'group' | null;
+	discount_pct: number;
+	discount_kobo: number;
+	message: string;
+}
+
+export interface CheckoutResult {
+	reference: string;
+	authorization_url: string;
+	amount_kobo: number;
+	original_amount_kobo: number;
+	discount_kobo: number;
+	founding_discount_applied: boolean;
+	applied_code: string | null;
+	instalment_no: number;
+	total_instalments: number;
+	status: 'pending' | 'success' | 'failed';
+}
+
+export interface PaymentVerifyResult {
+	reference: string;
+	status: 'pending' | 'success' | 'failed';
+	plan_code: string;
+	entitlement_activated: boolean;
+	message: string;
+}
+
 export interface JobStatus {
 	id: string;
 	type: string;

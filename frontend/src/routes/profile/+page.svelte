@@ -7,6 +7,7 @@
 
 	let status = $state<AsyncStatus>('loading');
 	let profile = $state<Profile | null>(null);
+	let paymentsEnabled = $state(false);
 	let errorMessage = $state('');
 
 	let fullName = $state('');
@@ -30,8 +31,12 @@
 		status = 'loading';
 		errorMessage = '';
 		try {
-			const data = await api.getProfile();
+			const [data, cfg] = await Promise.all([
+				api.getProfile(),
+				api.getPublicConfig().catch(() => null)
+			]);
 			profile = data;
+			paymentsEnabled = Boolean(cfg?.payments_enabled);
 			fullName = data.full_name;
 			school = data.school;
 			department = data.department;
@@ -148,6 +153,22 @@
 					</button>
 				</form>
 			</section>
+
+			{#if profile.referral_code || paymentsEnabled}
+				<section class="card profile-card" aria-labelledby="plan-heading">
+					<h2 id="plan-heading">Plan &amp; referrals</h2>
+					{#if profile.referral_code}
+						<p class="privacy-note">
+							Share your referral code with coursemates: <strong>{profile.referral_code}</strong>
+						</p>
+					{/if}
+					{#if paymentsEnabled}
+						<a class="btn btn-secondary" href="/plans">View plans &amp; billing</a>
+					{:else}
+						<p class="privacy-note">You have free launch access — no payment required.</p>
+					{/if}
+				</section>
+			{/if}
 
 			<section class="card danger-card" aria-labelledby="privacy-heading">
 				<h2 id="privacy-heading">Privacy &amp; your data</h2>

@@ -13,6 +13,7 @@
 	let status = $state<AsyncStatus>('loading');
 	let chapter = $state<Chapter | null>(null);
 	let report = $state<VettingReport | null>(null);
+	let inLaunchMode = $state(true);
 	let errorMessage = $state('');
 
 	let filter = $state<'all' | IssueSeverity>('all');
@@ -30,8 +31,16 @@
 		status = 'loading';
 		errorMessage = '';
 		try {
-			const ch = await api.getChapter(chapterId);
+			const [ch, cfg] = await Promise.all([
+				api.getChapter(chapterId),
+				api.getPublicConfig().catch(() => null)
+			]);
 			chapter = ch;
+			if (cfg) {
+				inLaunchMode =
+					!cfg.payments_enabled ||
+					(cfg.free_period_ends_at !== null && new Date() < new Date(cfg.free_period_ends_at));
+			}
 			try {
 				report = await api.getLatestReport(chapterId);
 				status = 'ready';
@@ -144,6 +153,9 @@
 						<p class="threshold-note">
 							Recommended to mark Ready: <strong>{report.ready_score_threshold}%</strong>
 						</p>
+						{#if inLaunchMode}
+							<span class="launch-pill">Included free during launch</span>
+						{/if}
 					</div>
 					<StatusBadge status={chapter.status} />
 				</div>
@@ -392,6 +404,16 @@
 		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--color-text-muted);
+	}
+	.launch-pill {
+		display: inline-block;
+		margin-top: var(--space-2);
+		padding: var(--space-1) var(--space-3);
+		border-radius: var(--radius-full);
+		background: var(--color-primary-soft);
+		color: var(--color-primary);
+		font-size: var(--text-xs);
+		font-weight: var(--weight-semibold);
 	}
 	.summary {
 		margin: 0;

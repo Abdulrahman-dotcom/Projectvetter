@@ -1,10 +1,27 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { onMount } from 'svelte';
+	import { api } from '$lib/api/client';
 	import BottomTabBar from './BottomTabBar.svelte';
+	import LaunchBanner from './LaunchBanner.svelte';
 	import OfflineBanner from './OfflineBanner.svelte';
 	import Sidebar from './Sidebar.svelte';
 
 	let { children }: { children: Snippet } = $props();
+	let paymentsEnabled = $state(false);
+	let freePeriodEndsAt = $state<string | null>(null);
+	let configLoaded = $state(false);
+
+	onMount(async () => {
+		try {
+			const cfg = await api.getPublicConfig();
+			paymentsEnabled = cfg.payments_enabled;
+			freePeriodEndsAt = cfg.free_period_ends_at;
+			configLoaded = true;
+		} catch {
+			// Keep banner unobtrusive if API is unreachable during offline boot.
+		}
+	});
 </script>
 
 <a class="skip-link" href="#main">Skip to content</a>
@@ -13,6 +30,9 @@
 	<div class="sidebar-slot"><Sidebar /></div>
 	<div class="main-col">
 		<OfflineBanner />
+		{#if configLoaded}
+			<LaunchBanner {paymentsEnabled} {freePeriodEndsAt} />
+		{/if}
 		<main id="main" tabindex="-1">
 			{@render children()}
 		</main>

@@ -2,12 +2,17 @@ import { auth } from '$lib/stores/auth.svelte';
 import type {
 	Chapter,
 	ChapterVersion,
+	CheckoutResult,
 	CoachReply,
 	CoachThread,
+	CodeValidation,
 	JobStatus,
+	PaymentVerifyResult,
+	Plan,
 	Profile,
 	Project,
 	PublicConfig,
+	UserEntitlements,
 	VettingReport
 } from './types';
 
@@ -42,8 +47,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 	if (!res.ok) {
 		let message = 'Something went wrong. Please try again.';
 		try {
-			const payload = (await res.json()) as { detail?: string };
-			if (typeof payload.detail === 'string') message = payload.detail;
+			const payload = (await res.json()) as { detail?: string | { message?: string } };
+			if (typeof payload.detail === 'string') {
+				message = payload.detail;
+			} else if (payload.detail && typeof payload.detail.message === 'string') {
+				message = payload.detail.message;
+			}
 		} catch {
 			// Ignore non-JSON error bodies.
 		}
@@ -93,6 +102,22 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ content })
 		}),
+
+	getMyEntitlements: () => request<UserEntitlements>('/me/entitlements'),
+	listPlans: () => request<Plan[]>('/plans'),
+	validateCode: (code: string, planCode = 'project_pass') =>
+		request<CodeValidation>('/codes/validate', {
+			method: 'POST',
+			body: JSON.stringify({ code, plan_code: planCode })
+		}),
+	createCheckout: (data: {
+		plan_code: string;
+		chapter_id?: string | null;
+		promo_code?: string | null;
+		use_instalments?: boolean;
+	}) => request<CheckoutResult>('/checkout', { method: 'POST', body: JSON.stringify(data) }),
+	verifyPayment: (reference: string) =>
+		request<PaymentVerifyResult>(`/payments/${encodeURIComponent(reference)}/verify`),
 	markChapterReady: (
 		chapterId: string,
 		ready: boolean,

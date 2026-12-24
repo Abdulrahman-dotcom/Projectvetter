@@ -1,0 +1,57 @@
+<script lang="ts">
+	let {
+		paymentsEnabled,
+		freePeriodEndsAt,
+		now = new Date()
+	}: {
+		paymentsEnabled: boolean;
+		freePeriodEndsAt: string | null;
+		now?: Date;
+	} = $props();
+
+	const endDate = $derived(freePeriodEndsAt ? new Date(freePeriodEndsAt) : null);
+	const inLaunch = $derived(!paymentsEnabled || (endDate !== null && now < endDate));
+	const daysLeft = $derived.by(() => {
+		if (!endDate) return null;
+		const diff = endDate.getTime() - now.getTime();
+		if (diff <= 0) return 0;
+		return Math.ceil(diff / (1000 * 60 * 60 * 24));
+	});
+	const formattedDate = $derived.by(() => {
+		if (!endDate) return '';
+		try {
+			return new Intl.DateTimeFormat('en-NG', {
+				day: 'numeric',
+				month: 'short',
+				year: 'numeric'
+			}).format(endDate);
+		} catch {
+			return freePeriodEndsAt ?? '';
+		}
+	});
+</script>
+
+{#if inLaunch}
+	<div class="launch-banner" role="status">
+		{#if endDate && daysLeft !== null && daysLeft <= 14}
+			<span>
+				<strong>Free launch access ends in {daysLeft} {daysLeft === 1 ? 'day' : 'days'}</strong> (until {formattedDate}).
+			</span>
+		{:else if endDate}
+			<span><strong>Free launch access</strong> until {formattedDate} — all vetting features unlocked.</span>
+		{:else}
+			<span><strong>Free launch access</strong> — full chapter vetting &amp; Dr. AI unlocked within fair-use limits.</span>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	.launch-banner {
+		padding: var(--space-2) var(--space-4);
+		background: var(--color-primary-soft);
+		color: var(--color-primary);
+		border-bottom: 1px solid var(--color-primary-100);
+		font-size: var(--text-sm);
+		text-align: center;
+	}
+</style>
