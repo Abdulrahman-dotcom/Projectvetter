@@ -1,36 +1,33 @@
 # Progress
 
-## Phase 2: Document parsing, vetting engine & results screen ✅ (awaiting approval), 2026-12-24
+## Phase 3: Re-upload version comparison & Dr. AI coach chat ✅ (awaiting approval), 2026-12-24
 
 **Done**
-- **Supabase Phase 2 migration** (`supabase/migrations/20261224000002_phase2_vetting.sql`):
-  - `vetting_reports`, `issues`, and `jobs` tables with RLS policies.
-  - `claim_next_job()` Postgres function using `FOR UPDATE SKIP LOCKED` for background workers.
-- **Document parsing** (`backend/app/services/parsing/`):
-  - `.docx` (`python-docx`) and `.pdf` (`pdfplumber`) parsers extracting headings, paragraphs, tables, figure captions, in-text citations, word count, and normalised text hash.
-  - Honest handling of scanned, empty, or malformed PDFs without crashing or wasting LLM tokens.
-- **Rubrics & LLM layer** (`backend/app/rubrics/`, `backend/app/llm/`):
-  - 5 data-driven YAML rubrics (`intro`, `lit_review`, `method`, `results`, `conclusion`) tailored to Nigerian final-year projects, validated so weights sum to 100.
-  - Provider-agnostic `LLMClient` protocol with `GeminiLLMClient` (structured JSON output, retry with exponential backoff, 1 repair retry on schema mismatch) and deterministic `FakeLLMClient` for offline dev/tests.
-- **Vetting engine & job queue** (`backend/app/services/vetting/`, `backend/app/jobs/`):
-  - Strict coaching prompt (never invents citations/facts, coaches rather than ghostwriting, honest when text is too short).
-  - Length-budget chunking, per-user caching by extracted text hash, and automatic Ready status using `app_config.ready_score_threshold` (75%, never hard-coded).
-  - Idempotent job queue (`idempotency_key`, exponential retry backoff) wired into chapter uploads (`POST /chapters/{id}/versions` returns `job_id`).
-  - Endpoints: `GET /chapters/{id}/report`, `GET /versions/{id}/report`, `GET /jobs/{id}`, `POST /chapters/{id}/mark-ready` (requires explicit confirmation when below threshold).
-- **Frontend Vetting Results screen** (`frontend/src/routes/chapters/[id]/results/+page.svelte`):
-  - Upload screen polls job status and transitions straight to Results when Dr. AI finishes.
-  - Overall score, threshold indicator, plain-language summary, severity filter tabs (`All / Critical / Major / Minor`), concrete "How to fix this" boxes, rubric breakdown bars, and manual "Mark ready anyway" confirmation warning.
+- **Supabase Phase 3 migration** (`supabase/migrations/20261224000003_phase3_coach.sql`):
+  - `coach_messages` table with `user_id = auth.uid()` RLS policies.
+- **Version comparison engine** (`backend/app/services/vetting/comparison.py`):
+  - Automatically compares every re-uploaded chapter version against the previous report: computes `score_delta`, `improved` (resolved issues + rubric score gains ≥ 5 pts), `still_open`, and `new_issues`.
+  - Stored in `vetting_reports.comparison` and displayed as a "Changes since Version X" card on the Results screen.
+- **Dr. AI Coach backend** (`backend/app/services/coach.py`, `backend/app/api/coach.py`):
+  - Added `generate_text()` to the provider-agnostic `LLMClient` protocol (`GeminiLLMClient` and `FakeLLMClient`).
+  - Contextual system prompt built from project topic, department, chapter status, latest score, and open issues, with history bounded to the last 12 messages for cost control.
+  - Coaching guardrails: politely refuses ghostwriting requests ("write/rewrite my whole chapter") and guides the student to fix issues in their own words.
+  - Endpoints: `GET /api/v1/coach/threads/{chapter_id}` (history + tailored starter prompts) and `POST /api/v1/coach/threads/{chapter_id}/messages`, with cross-user isolation enforced.
+- **Frontend UI**:
+  - Updated Vetting Results screen (`frontend/src/routes/chapters/[id]/results/+page.svelte`) with the version comparison card.
+  - Built Dr. AI Coach chat screen (`frontend/src/routes/coach/+page.svelte`) with chapter selector, context bar (score + open issues + link to report), suggested starter chips, accessible `role="log"` conversation view, and mobile-friendly composer.
 
 **Test results (run 2026-12-24)**
-- Backend pytest: **27 passed** (parsers, all 5 rubrics, honesty guardrail, job queue idempotency & retries, upload → vet → report → cache → mark-ready, cross-user isolation). ruff check & format: clean. mypy strict: 0 issues across 39 source files.
-- Frontend: eslint + token check: clean. svelte-check: 0 errors, 0 warnings. Vitest: **11 passed**. Playwright (Pixel 7 + Desktop Chrome, incl. Phase 1 + Phase 2 E2E flows & WCAG 2 A/AA axe checks): **20 passed**.
+- Backend pytest: **30 passed** (re-upload version comparison, ghostwriting guardrail, contextual coach chat, cross-user isolation, plus all Phase 0–2 suites). ruff check & format: clean. mypy strict: 0 issues across 43 source files.
+- Frontend: eslint + token check: clean. svelte-check: 0 errors, 0 warnings. Vitest: **11 passed**. Playwright (Pixel 7 + Desktop Chrome, incl. Phase 1–3 E2E flows & WCAG 2 A/AA axe checks): **22 passed**.
 
-**Next 3 tasks (Phase 3)**
-1. Re-upload comparison engine (`improved`, `still_open`, `new` issues between versions) and version switcher on the Results screen.
-2. `coach_messages` Supabase migration + RLS + Dr. AI Coach backend (contextual to chapter + latest report, coaching guardrails, streaming SSE).
-3. Dr. AI Coach chat screen (`/coach`) with chapter selector, suggested prompts, and tests.
+**Next 3 tasks (Phase 4)**
+1. Supabase migration + seed for `plans`, `plan_limits`, `entitlements`, `usage_events`, `payments`, `codes`, `code_redemptions`.
+2. Centralised `can_user_do(user, action)` entitlement service with fair-use caps, free-launch date switch, founding student discount, and Paystack checkout + HMAC-SHA512 webhook.
+3. Plans & payment screen (`/plans`, hidden while `payments_enabled = false`), free-launch banner + 2-week countdown, "Included free during launch" badge on Results, and tests.
 
 ---
 
+## Phase 2: Document parsing, vetting engine & results screen ✅ (approved), 2026-12-24
 ## Phase 1: Auth, profiles, project setup, chapters & secure upload ✅ (approved), 2026-12-24
 ## Phase 0: Scaffolding ✅ (approved), 2026-12-23
