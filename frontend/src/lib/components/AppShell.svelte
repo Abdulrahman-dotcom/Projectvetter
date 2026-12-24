@@ -2,15 +2,20 @@
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api/client';
+	import { auth } from '$lib/stores/auth.svelte';
 	import BottomTabBar from './BottomTabBar.svelte';
 	import LaunchBanner from './LaunchBanner.svelte';
 	import OfflineBanner from './OfflineBanner.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import TopBar from './TopBar.svelte';
 
 	let { children }: { children: Snippet } = $props();
 	let paymentsEnabled = $state(false);
 	let freePeriodEndsAt = $state<string | null>(null);
 	let configLoaded = $state(false);
+	let readyCount = $state(0);
+	let totalChapters = $state(5);
+	let hasProject = $state(false);
 
 	onMount(async () => {
 		try {
@@ -21,6 +26,29 @@
 		} catch {
 			// Keep banner unobtrusive if API is unreachable during offline boot.
 		}
+	});
+
+	$effect(() => {
+		if (!auth.ready || !auth.isSignedIn) {
+			hasProject = false;
+			readyCount = 0;
+			return;
+		}
+		void auth.session;
+		api
+			.getCurrentProject()
+			.then((proj) => {
+				if (proj) {
+					hasProject = true;
+					totalChapters = proj.chapters.length || 5;
+					readyCount = proj.chapters.filter((c) => c.status === 'ready').length;
+				} else {
+					hasProject = false;
+				}
+			})
+			.catch(() => {
+				hasProject = false;
+			});
 	});
 </script>
 
@@ -33,6 +61,7 @@
 		{#if configLoaded}
 			<LaunchBanner {paymentsEnabled} {freePeriodEndsAt} />
 		{/if}
+		<TopBar {readyCount} {totalChapters} {hasProject} />
 		<main id="main" tabindex="-1">
 			{@render children()}
 		</main>
@@ -75,7 +104,7 @@
 			margin-left: var(--sidebar-width);
 		}
 		main {
-			padding: var(--space-10) var(--space-8);
+			padding: var(--space-8) var(--space-8) var(--space-12);
 		}
 	}
 </style>

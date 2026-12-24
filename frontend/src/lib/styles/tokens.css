@@ -4,40 +4,45 @@
  */
 :root {
 	/* Royal-blue primary scale */
-	--color-primary-50: #eef2ff;
-	--color-primary-100: #dce4fd;
-	--color-primary-200: #b9c8fb;
-	--color-primary-300: #8da5f5;
-	--color-primary-400: #6283ec;
-	--color-primary-500: #4169e1; /* royal blue, 4.8:1 on white */
-	--color-primary-600: #2f55d4; /* main action colour, 6.2:1 on white */
-	--color-primary-700: #2445b0;
-	--color-primary-800: #1f3a8c;
-	--color-primary-900: #1b306e;
+	--color-primary-50: #eff4ff;
+	--color-primary-100: #dbe7fe;
+	--color-primary-200: #bfd4fe;
+	--color-primary-300: #93b4fd;
+	--color-primary-400: #608bfa;
+	--color-primary-500: #2563eb; /* vibrant royal blue, 5.17:1 on white */
+	--color-primary-600: #1d4ed8; /* deep royal blue CTA, 6.7:1 on white */
+	--color-primary-700: #1e40af;
+	--color-primary-800: #1e3a8a;
+	--color-primary-900: #172554;
 
 	/* Neutrals */
 	--color-neutral-0: #ffffff;
-	--color-neutral-50: #f7f8fc;
-	--color-neutral-100: #eef0f6;
-	--color-neutral-200: #dde1ea;
-	--color-neutral-300: #c3c9d6;
-	--color-neutral-500: #667085; /* 4.8:1 on white, for secondary text */
-	--color-neutral-700: #344054;
-	--color-neutral-900: #101828;
+	--color-neutral-50: #f8f9fc;
+	--color-neutral-100: #f1f4f9;
+	--color-neutral-200: #e2e8f0;
+	--color-neutral-300: #cbd5e1;
+	--color-neutral-400: #94a3b8;
+	--color-neutral-500: #64748b; /* 4.76:1 on white */
+	--color-neutral-700: #334155;
+	--color-neutral-900: #0f172a;
 
 	/* Semantic */
 	--color-success-50: #ecfdf3;
+	--color-success-600: #16a34a;
 	--color-success-700: #067647;
-	--color-warning-50: #fffaeb;
-	--color-warning-700: #b54708;
-	--color-danger-50: #fef3f2;
-	--color-danger-700: #b42318;
+	--color-warning-50: #fef7e6;
+	--color-warning-200: #fde68a;
+	--color-warning-500: #f59e0b;
+	--color-warning-700: #9a3412;
+	--color-danger-50: #fef2f2;
+	--color-danger-700: #b91c1c;
 
 	/* Role aliases (components use these) */
 	--color-bg: var(--color-neutral-50);
 	--color-surface: var(--color-neutral-0);
 	--color-surface-muted: var(--color-neutral-100);
 	--color-border: var(--color-neutral-200);
+	--color-border-strong: var(--color-neutral-300);
 	--color-text: var(--color-neutral-900);
 	--color-text-muted: var(--color-neutral-500);
 	--color-text-on-primary: var(--color-neutral-0);
@@ -45,6 +50,19 @@
 	--color-primary-hover: var(--color-primary-700);
 	--color-primary-soft: var(--color-primary-50);
 	--color-focus-ring: var(--color-primary-400);
+
+	/* Pro card surfaces & gradients */
+	--gradient-hero: radial-gradient(
+			110% 130% at 96% 12%,
+			var(--color-primary-100) 0%,
+			var(--color-primary-50) 34%,
+			var(--color-neutral-0) 72%
+		),
+		var(--color-neutral-0);
+	--gradient-primary-btn: linear-gradient(180deg, var(--color-primary-500) 0%, var(--color-primary-600) 100%);
+	--color-coach-bubble: var(--color-neutral-100);
+	--color-pill-bg: var(--color-primary-50);
+	--color-pill-border: var(--color-primary-100);
 
 	/* Issue severity */
 	--color-severity-critical: var(--color-danger-700);
@@ -56,14 +74,15 @@
 
 	/* Typography */
 	--font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-	--font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif; /* document previews */
+	--font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
 	--text-xs: 0.75rem;
 	--text-sm: 0.875rem;
 	--text-base: 1rem;
 	--text-lg: 1.125rem;
 	--text-xl: 1.375rem;
 	--text-2xl: 1.75rem;
-	--leading-tight: 1.25;
+	--text-3xl: 2.125rem;
+	--leading-tight: 1.22;
 	--leading-normal: 1.55;
 	--weight-regular: 400;
 	--weight-medium: 500;
@@ -82,21 +101,24 @@
 	--space-12: 3rem;
 
 	/* Radius */
-	--radius-sm: 6px;
-	--radius-md: 10px;
-	--radius-lg: 16px;
+	--radius-sm: 8px;
+	--radius-md: 12px;
+	--radius-lg: 18px;
+	--radius-xl: 22px;
 	--radius-full: 999px;
 
 	/* Elevation */
-	--shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
-	--shadow-md: 0 4px 12px rgb(16 24 40 / 0.08);
-	--shadow-lg: 0 12px 32px rgb(16 24 40 / 0.12);
+	--shadow-sm: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.03);
+	--shadow-md: 0 4px 16px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.04);
+	--shadow-hero: 0 10px 30px rgb(37 99 235 / 0.08), 0 1px 3px rgb(15 23 42 / 0.04);
+	--shadow-lg: 0 16px 36px rgb(15 23 42 / 0.1);
 
 	/* Layout */
 	--sidebar-width: 248px;
+	--topbar-height: 64px;
 	--tabbar-height: 64px;
-	--content-max: 960px;
-	--breakpoint-desktop: 768px; /* reference only; media queries use the literal */
+	--content-max: 1080px;
+	--breakpoint-desktop: 768px;
 
-	--duration-fast: 120ms;
+	--duration-fast: 140ms;
 }
