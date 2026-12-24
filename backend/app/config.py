@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     paystack_public_key: str = ""
     frontend_url: str = "http://localhost:5173"
 
+    # Formatly HTTP service (Phase 5, behind formatting_enabled flag).
+    formatly_api_url: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

@@ -5,6 +5,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.submit import reset_exports_store
 from app.config import get_settings
 from app.db.repository import reset_in_memory_store
 from app.jobs.queue import reset_in_memory_queue
@@ -25,6 +26,7 @@ def _test_env(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_in_memory_store()
     reset_in_memory_queue()
     reset_billing_store()
+    reset_exports_store()
     upload_rate_limiter.reset()
 
 

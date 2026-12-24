@@ -16,6 +16,7 @@ async def public_config(
     return cfg.model_copy(
         update={
             "payments_enabled": billing.config.payments_enabled,
+            "formatting_enabled": billing.config.formatting_enabled,
             "free_period_ends_at": billing.config.free_period_ends_at,
         }
     )

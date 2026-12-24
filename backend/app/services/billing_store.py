@@ -21,6 +21,7 @@ from app.schemas.billing import (
 @dataclass
 class BillingConfig:
     payments_enabled: bool = False
+    formatting_enabled: bool = False
     free_period_ends_at: datetime | None = None
     launch_vet_runs_per_chapter_per_day: int = 3
     launch_coach_messages_per_day: int = 30
