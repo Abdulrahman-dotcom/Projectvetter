@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.db.repository import reset_in_memory_store
 from app.jobs.queue import reset_in_memory_queue
 from app.main import create_app
+from app.services.billing_store import reset_billing_store
 from app.services.rate_limit import upload_rate_limiter
 
 TEST_SECRET = "test-only-hs256-secret-with-32-bytes-minimum"  # noqa: S105
@@ -23,6 +24,7 @@ def _test_env(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
     reset_in_memory_store()
     reset_in_memory_queue()
+    reset_billing_store()
     upload_rate_limiter.reset()
 
 

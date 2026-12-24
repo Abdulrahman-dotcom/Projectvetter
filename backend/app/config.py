@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     llm_max_input_chars: int = 45_000
     llm_max_output_tokens: int = 2048
 
+    # Paystack (Phase 4). When unset, local/test stub mode is used.
+    paystack_secret_key: str = ""
+    paystack_public_key: str = ""
+    frontend_url: str = "http://localhost:5173"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

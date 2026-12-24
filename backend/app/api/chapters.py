@@ -6,6 +6,8 @@ from app.jobs.queue import JobQueue, get_job_queue
 from app.jobs.worker import run_vet_chapter_job
 from app.llm.factory import get_llm_client
 from app.schemas.project import ChapterResponse, ChapterUpdate, ChapterVersionResponse
+from app.services.billing_store import BillingStore, get_billing_store
+from app.services.entitlements import enforce_entitlement
 from app.services.rate_limit import upload_rate_limiter
 from app.services.upload_security import validate_chapter_upload
 
@@ -52,8 +54,11 @@ async def upload_chapter(
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
     queue: JobQueue = Depends(get_job_queue),  # noqa: B008
+    billing: BillingStore = Depends(get_billing_store),  # noqa: B008
 ) -> ChapterVersionResponse:
     upload_rate_limiter.check(f"upload:{user.user_id}")
+    await store.get_chapter(user, chapter_id)
+    enforce_entitlement(user=user, action="vet_run", billing=billing, chapter_id=chapter_id)
     cfg = await store.get_public_config()
     raw = await file.read()
     validated = validate_chapter_upload(
@@ -69,6 +74,7 @@ async def upload_chapter(
         content=validated.content,
         content_hash=validated.content_hash,
     )
+    billing.record_usage(user.user_id, "vet_run", chapter_id=chapter_id)
     await store.set_chapter_status(user, chapter_id, "vetting")
     job = await queue.enqueue(
         user_id=user.user_id,

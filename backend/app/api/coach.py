@@ -8,7 +8,9 @@ from app.schemas.coach import (
     CoachReplyResponse,
     CoachThreadResponse,
 )
+from app.services.billing_store import BillingStore, get_billing_store
 from app.services.coach import build_suggested_prompts, generate_coach_reply
+from app.services.entitlements import enforce_entitlement
 
 router = APIRouter(prefix="/coach", tags=["coach"])
 
@@ -43,8 +45,10 @@ async def post_coach_message(
     body: CoachMessageCreate,
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
+    billing: BillingStore = Depends(get_billing_store),  # noqa: B008
 ) -> CoachReplyResponse:
     chapter = await store.get_chapter(user, chapter_id)
+    enforce_entitlement(user=user, action="coach_message", billing=billing, chapter_id=chapter_id)
     project = await store.get_current_project(user)
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
@@ -76,4 +80,5 @@ async def post_coach_message(
         content=reply.text,
         tokens=reply.tokens_out,
     )
+    billing.record_usage(user.user_id, "coach_message", chapter_id=chapter.id)
     return CoachReplyResponse(user_message=user_msg, assistant_message=assistant_msg)
