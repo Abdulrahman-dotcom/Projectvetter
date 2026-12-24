@@ -76,6 +76,7 @@
 	const belowThreshold = $derived(
 		report !== null && report.overall_score < report.ready_score_threshold
 	);
+	const comparison = $derived(report?.comparison ?? null);
 
 	async function handleMarkReady(acknowledge: boolean) {
 		if (!chapter) return;
@@ -209,6 +210,47 @@
 				{/if}
 			</section>
 
+			{#if comparison}
+				<section class="card comparison-card" aria-labelledby="comparison-heading">
+					<div class="comp-head">
+						<h2 id="comparison-heading">Changes since Version {comparison.previous_version_no}</h2>
+						<span class={['delta', comparison.score_delta >= 0 ? 'delta-up' : 'delta-down']}>
+							{comparison.score_delta >= 0 ? `+${comparison.score_delta}` : comparison.score_delta} pts
+						</span>
+					</div>
+					{#if comparison.improved.length > 0}
+						<div class="comp-group">
+							<h3>What improved</h3>
+							<ul>
+								{#each comparison.improved as item (item)}
+									<li>{item}</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+					{#if comparison.still_open.length > 0}
+						<div class="comp-group">
+							<h3>Still open</h3>
+							<ul>
+								{#each comparison.still_open as item (item)}
+									<li>{item}</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+					{#if comparison.new_issues.length > 0}
+						<div class="comp-group">
+							<h3>New in this version</h3>
+							<ul>
+								{#each comparison.new_issues as item (item)}
+									<li>{item}</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+				</section>
+			{/if}
+
 			<section class="section" aria-labelledby="issues-heading">
 				<div class="section-head">
 					<h2 id="issues-heading">Prioritised feedback ({counts.all})</h2>
@@ -283,6 +325,49 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-4);
+	}
+	.comparison-card {
+		margin-bottom: var(--space-8);
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+	}
+	.comp-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-3);
+	}
+	.comp-head h2 {
+		font-size: var(--text-lg);
+		margin: 0;
+	}
+	.delta {
+		padding: var(--space-1) var(--space-3);
+		border-radius: var(--radius-full);
+		font-size: var(--text-xs);
+		font-weight: var(--weight-semibold);
+	}
+	.delta-up {
+		background: var(--color-success-50);
+		color: var(--color-success-700);
+	}
+	.delta-down {
+		background: var(--color-danger-50);
+		color: var(--color-danger-700);
+	}
+	.comp-group h3 {
+		font-size: var(--text-sm);
+		margin: 0 0 var(--space-2);
+	}
+	.comp-group ul {
+		margin: 0;
+		padding-left: var(--space-5);
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		font-size: var(--text-sm);
+		color: var(--color-text-muted);
 	}
 	.score-top {
 		display: flex;

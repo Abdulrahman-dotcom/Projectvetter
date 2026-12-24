@@ -2,6 +2,8 @@ import { auth } from '$lib/stores/auth.svelte';
 import type {
 	Chapter,
 	ChapterVersion,
+	CoachReply,
+	CoachThread,
 	JobStatus,
 	Profile,
 	Project,
@@ -83,7 +85,14 @@ export const api = {
 		request<ChapterVersion[]>(`/chapters/${chapterId}/versions`),
 
 	getLatestReport: (chapterId: string) => request<VettingReport>(`/chapters/${chapterId}/report`),
+	getVersionReport: (versionId: string) => request<VettingReport>(`/versions/${versionId}/report`),
 	getJobStatus: (jobId: string) => request<JobStatus>(`/jobs/${jobId}`),
+	getCoachThread: (chapterId: string) => request<CoachThread>(`/coach/threads/${chapterId}`),
+	sendCoachMessage: (chapterId: string, content: string) =>
+		request<CoachReply>(`/coach/threads/${chapterId}/messages`, {
+			method: 'POST',
+			body: JSON.stringify({ content })
+		}),
 	markChapterReady: (
 		chapterId: string,
 		ready: boolean,

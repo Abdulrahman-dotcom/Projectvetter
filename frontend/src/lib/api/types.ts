@@ -75,6 +75,15 @@ export interface VettingIssue {
 	status: 'open' | 'resolved';
 }
 
+export interface VersionComparison {
+	previous_version_no: number;
+	previous_score: number;
+	score_delta: number;
+	improved: string[];
+	still_open: string[];
+	new_issues: string[];
+}
+
 export interface VettingReport {
 	id: string;
 	chapter_version_id: string;
@@ -85,11 +94,36 @@ export interface VettingReport {
 	rubric_scores: RubricScoreItem[];
 	summary: string;
 	issues: VettingIssue[];
+	comparison?: VersionComparison | null;
 	model: string;
 	prompt_version: string;
 	detail_level: 'full' | 'limited';
 	cached: boolean;
 	created_at: string;
+}
+
+export interface CoachMessage {
+	id: string;
+	project_id: string;
+	chapter_id: string;
+	role: 'user' | 'assistant';
+	content: string;
+	created_at: string;
+}
+
+export interface CoachThread {
+	chapter_id: string;
+	chapter_number: number;
+	chapter_title: string;
+	latest_score: number | null;
+	open_issues_count: number;
+	suggested_prompts: string[];
+	messages: CoachMessage[];
+}
+
+export interface CoachReply {
+	user_message: CoachMessage;
+	assistant_message: CoachMessage;
 }
 
 export interface JobStatus {
