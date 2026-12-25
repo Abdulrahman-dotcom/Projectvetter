@@ -1,11 +1,17 @@
-import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it } from 'vitest';
 import LaunchBanner from './LaunchBanner.svelte';
 
 describe('LaunchBanner', () => {
-	it('shows free launch access when payments are disabled', () => {
+	beforeEach(() => {
+		window.sessionStorage.clear();
+	});
+
+	it('shows free launch access and can be dismissed', async () => {
 		render(LaunchBanner, { paymentsEnabled: false, freePeriodEndsAt: null });
 		expect(screen.getByRole('status')).toHaveTextContent(/Free launch access/);
+		await fireEvent.click(screen.getByRole('button', { name: 'Dismiss launch banner' }));
+		expect(screen.queryByRole('status')).toBeNull();
 	});
 
 	it('shows a countdown in the final 14 days', () => {

@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import Icon from './Icon.svelte';
+
+	const DISMISS_KEY = 'pv_launch_banner_dismissed';
+
 	let {
 		paymentsEnabled,
 		freePeriodEndsAt,
@@ -8,6 +13,25 @@
 		freePeriodEndsAt: string | null;
 		now?: Date;
 	} = $props();
+
+	let dismissed = $state(false);
+
+	onMount(() => {
+		try {
+			dismissed = window.sessionStorage.getItem(DISMISS_KEY) === '1';
+		} catch {
+			dismissed = false;
+		}
+	});
+
+	function handleDismiss() {
+		dismissed = true;
+		try {
+			window.sessionStorage.setItem(DISMISS_KEY, '1');
+		} catch {
+			// Ignore storage errors in restricted contexts.
+		}
+	}
 
 	const endDate = $derived(freePeriodEndsAt ? new Date(freePeriodEndsAt) : null);
 	const inLaunch = $derived(!paymentsEnabled || (endDate !== null && now < endDate));
@@ -31,27 +55,60 @@
 	});
 </script>
 
-{#if inLaunch}
+{#if inLaunch && !dismissed}
 	<div class="launch-banner" role="status">
-		{#if endDate && daysLeft !== null && daysLeft <= 14}
-			<span>
+		<span class="banner-copy">
+			{#if endDate && daysLeft !== null && daysLeft <= 14}
 				<strong>Free launch access ends in {daysLeft} {daysLeft === 1 ? 'day' : 'days'}</strong> (until {formattedDate}).
-			</span>
-		{:else if endDate}
-			<span><strong>Free launch access</strong> until {formattedDate} — all vetting features unlocked.</span>
-		{:else}
-			<span><strong>Free launch access</strong> — full chapter vetting &amp; Dr. AI unlocked within fair-use limits.</span>
-		{/if}
+			{:else if endDate}
+				<strong>Free launch access</strong> until {formattedDate} — all vetting features unlocked.
+			{:else}
+				<strong>Free launch access</strong> — full chapter vetting &amp; Dr. AI unlocked within fair-use limits.
+			{/if}
+		</span>
+		<button
+			type="button"
+			class="dismiss-btn"
+			aria-label="Dismiss launch banner"
+			onclick={handleDismiss}
+		>
+			<Icon name="close" size={16} />
+		</button>
 	</div>
 {/if}
 
 <style>
 	.launch-banner {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: var(--space-2);
 		padding: var(--space-2) var(--space-4);
 		background: var(--color-primary-soft);
 		color: var(--color-primary);
 		border-bottom: 1px solid var(--color-primary-100);
-		font-size: var(--text-sm);
+		font-size: var(--text-xs);
+		line-height: 1.45;
 		text-align: center;
+	}
+	.banner-copy {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: break-word;
+	}
+	.dismiss-btn {
+		flex-shrink: 0;
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		border: none;
+		border-radius: var(--radius-sm);
+		background: transparent;
+		color: var(--color-primary);
+		cursor: pointer;
+	}
+	.dismiss-btn:hover {
+		background: var(--color-primary-100);
 	}
 </style>

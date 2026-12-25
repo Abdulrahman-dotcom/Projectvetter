@@ -35,7 +35,11 @@
 	--color-warning-500: #f59e0b;
 	--color-warning-700: #9a3412;
 	--color-danger-50: #fef2f2;
+	--color-danger-200: #fecaca;
+	--color-danger-600: #dc2626;
 	--color-danger-700: #b91c1c;
+	--color-danger-surface: rgb(254 242 242 / 0.45);
+	--color-backdrop: rgb(15 23 42 / 0.52);
 
 	/* Role aliases (components use these) */
 	--color-bg: var(--color-neutral-50);
@@ -117,7 +121,8 @@
 	--sidebar-width: 248px;
 	--topbar-height: 64px;
 	--tabbar-height: 64px;
-	--content-max: 1080px;
+	--content-max: 1024px; /* max-w-5xl */
+	--prose-max: 42rem; /* max-w-2xl */
 	--breakpoint-desktop: 768px;
 
 	--duration-fast: 140ms;

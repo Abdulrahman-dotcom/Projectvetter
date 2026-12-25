@@ -7,11 +7,20 @@
 }
 
 html {
+	margin: 0;
+	padding: 0;
+	border: 0;
 	-webkit-text-size-adjust: 100%;
+	overflow-x: clip;
 }
 
 body {
 	margin: 0;
+	padding: 0;
+	border: 0;
+	outline: none;
+	min-height: 100dvh;
+	overflow-x: clip;
 	font-family: var(--font-sans);
 	font-size: var(--text-base);
 	line-height: var(--leading-normal);
@@ -40,6 +49,12 @@ h2 {
 
 p {
 	margin: 0 0 var(--space-3);
+	max-width: 65ch; /* max-w-prose */
+}
+
+.lead {
+	max-width: var(--prose-max);
+	color: var(--color-text-muted);
 }
 
 a {
@@ -66,13 +81,15 @@ a {
 	align-items: center;
 	justify-content: center;
 	gap: var(--space-2);
-	min-height: 44px;
+	min-height: 48px;
 	padding: 0 var(--space-5);
 	border: 1px solid transparent;
 	border-radius: var(--radius-md);
 	font: inherit;
 	font-size: var(--text-sm);
 	font-weight: var(--weight-semibold);
+	line-height: 1.2;
+	white-space: nowrap;
 	cursor: pointer;
 	text-decoration: none;
 	transition:
@@ -141,12 +158,15 @@ a {
 	color: var(--color-text);
 }
 
-.field input {
-	min-height: 44px;
+.field input,
+.field select,
+.field textarea {
+	min-height: 48px;
 	padding: var(--space-2) var(--space-3);
 	border: 1px solid var(--color-border);
 	border-radius: var(--radius-md);
 	font: inherit;
+	font-size: 1rem; /* >= 16px prevents iOS Safari auto-zoom */
 	color: var(--color-text);
 	background: var(--color-surface);
 	transition: border-color var(--duration-fast);

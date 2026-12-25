@@ -18,7 +18,11 @@ import type {
 	VettingReport
 } from './types';
 
-const API_BASE = ((import.meta.env.PUBLIC_API_URL as string | undefined) || 'http://localhost:8000/api/v1').replace(/\/$/, '');
+const API_BASE = (
+	(import.meta.env.PUBLIC_API_URL as string | undefined) ||
+	(import.meta.env.VITE_API_URL as string | undefined) ||
+	'http://localhost:8000/api/v1'
+).replace(/\/$/, '');
 
 export class ApiError extends Error {
 	readonly status: number;
@@ -71,6 +75,7 @@ export const api = {
 	getProfile: () => request<Profile>('/me'),
 	updateProfile: (data: Partial<Pick<Profile, 'full_name' | 'school' | 'department' | 'phone'>>) =>
 		request<Profile>('/me', { method: 'PATCH', body: JSON.stringify(data) }),
+	exportMyData: () => request<Record<string, unknown>>('/me/export'),
 	deleteAccount: () => request<{ deleted: boolean; message: string }>('/me', { method: 'DELETE' }),
 
 	getCurrentProject: () => request<Project | null>('/projects/current'),

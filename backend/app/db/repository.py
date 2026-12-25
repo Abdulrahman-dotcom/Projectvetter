@@ -7,6 +7,7 @@ Every user-scoped method takes `CurrentUser` and enforces strict ownership:
   tests exercise the exact same isolation contract.
 """
 
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -41,6 +42,8 @@ from app.schemas.vetting import (
     VettingOutput,
     VettingReportResponse,
 )
+
+logger = logging.getLogger("projectvetter.db")
 
 
 class DataStore(Protocol):
@@ -661,6 +664,13 @@ class SupabaseDataStore:
                 detail="This record already exists.",
             )
         if response.status_code >= 400:
+            logger.error(
+                "Supabase PostgREST error %s on %s %s: %s",
+                response.status_code,
+                response.request.method,
+                response.request.url.path,
+                response.text[:300],
+            )
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="We could not reach the database right now. Please try again shortly.",

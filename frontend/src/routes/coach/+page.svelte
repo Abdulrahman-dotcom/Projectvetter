@@ -111,6 +111,8 @@
 {:else if !auth.isSignedIn}
 	<AsyncState
 		status="empty"
+		emptyIcon="coach"
+		boxed={true}
 		emptyTitle="Sign in to chat with Dr. AI"
 		emptyMessage="Dr. AI uses your chapter and latest report to give specific, practical advice."
 	>
@@ -123,6 +125,8 @@
 		{status}
 		{errorMessage}
 		onretry={loadProject}
+		emptyIcon="coach"
+		boxed={true}
 		emptyTitle="Set up your project first"
 		emptyMessage="Once your project is set up, you can chat with Dr. AI about any chapter."
 	>
@@ -283,6 +287,7 @@
 		padding: var(--space-3) var(--space-4);
 		border-radius: var(--radius-lg);
 		white-space: pre-line;
+		overflow-wrap: anywhere;
 	}
 	.bubble p {
 		margin: 0;
@@ -309,15 +314,18 @@
 	}
 	.composer {
 		display: flex;
+		align-items: stretch;
 		gap: var(--space-2);
 	}
 	.composer input {
 		flex: 1;
-		min-height: 44px;
+		min-width: 0;
+		min-height: 48px;
 		padding: var(--space-2) var(--space-3);
 		border: 1px solid var(--color-border);
 		border-radius: var(--radius-md);
 		font: inherit;
+		font-size: 1rem;
 		background: var(--color-surface);
 		color: var(--color-text);
 	}

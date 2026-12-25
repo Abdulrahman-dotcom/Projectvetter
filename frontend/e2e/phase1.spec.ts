@@ -154,12 +154,11 @@ test('end-to-end Phase 1 flow: sign in -> project setup -> chapters -> upload ->
 		return route.fulfill({ status: 404, json: { detail: 'Unmocked route' } });
 	});
 
-	// 1. Sign in via Email OTP (local preview mode).
+	// 1. Sign in via username + password (local preview mode).
 	await page.goto('/login');
-	await page.getByLabel('Email address').fill('ada@unilag.edu.ng');
-	await page.getByRole('button', { name: 'Send sign-in code' }).click();
-	await page.getByLabel('6-digit code').fill('123456');
-	await page.getByRole('button', { name: 'Verify and continue' }).click();
+	await page.getByLabel('Username').fill('ada_unilag');
+	await page.getByLabel('Password', { exact: true }).fill('password123');
+	await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
 
 	await expect(page).toHaveURL('/');
 	await expect(page.getByRole('heading', { name: 'Set up your project' })).toBeVisible();
@@ -199,9 +198,9 @@ test('end-to-end Phase 1 flow: sign in -> project setup -> chapters -> upload ->
 	const axeUpload = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 	expect(axeUpload.violations).toEqual([]);
 
-	// 5. Profile edit.
-	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Profile' }).click();
-	await expect(page).toHaveURL('/profile');
+	// 5. Account / Profile edit.
+	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Account' }).click();
+	await expect(page).toHaveURL('/account');
 	await expect(page.getByText('Founding Student')).toBeVisible();
 	await page.getByLabel('Full name').fill('Ada Okafor');
 	await page.getByRole('button', { name: 'Save changes' }).click();

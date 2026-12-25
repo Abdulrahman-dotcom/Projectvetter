@@ -69,9 +69,9 @@
 	}
 </script>
 
-<svelte:head><title>Submit · ProjectVetter AI</title></svelte:head>
+<svelte:head><title>Defense Prep · ProjectVetter AI</title></svelte:head>
 
-<h1>Final Submission</h1>
+<h1>Defense Prep</h1>
 <p class="lead">
 	When all five chapters are ready, you can merge and format your project into a clean, print-ready
 	academic document.
@@ -82,6 +82,7 @@
 {:else if !auth.isSignedIn}
 	<AsyncState
 		status="empty"
+		emptyIcon="submit"
 		emptyTitle="Sign in to check submission readiness"
 		emptyMessage="Final Submission unlocks automatically once all five chapters are marked ready."
 	>
@@ -94,6 +95,7 @@
 		{status}
 		{errorMessage}
 		onretry={load}
+		emptyIcon="submit"
 		emptyTitle="Set up your project first"
 		emptyMessage="Your five-chapter readiness checklist will appear here right after project setup."
 	>
@@ -257,10 +259,14 @@
 	}
 	.check-row {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
 		gap: var(--space-3);
 		padding: var(--space-4);
+	}
+	.check-row > div {
+		min-width: 0;
 	}
 	.ch-link {
 		color: var(--color-text);

@@ -44,6 +44,7 @@
 {:else if !auth.isSignedIn}
 	<AsyncState
 		status="empty"
+		emptyIcon="chapters"
 		emptyTitle="Sign in to view your chapters"
 		emptyMessage="Once you sign in and set up your project, all five chapters will show here."
 	>
@@ -56,6 +57,7 @@
 		{status}
 		{errorMessage}
 		onretry={load}
+		emptyIcon="chapters"
 		emptyTitle="Set up your project first"
 		emptyMessage="Add your project topic and department to unlock your five chapters."
 	>
@@ -102,12 +104,14 @@
 		margin: 0;
 		padding: 0;
 		display: grid;
+		grid-template-columns: 1fr;
 		gap: var(--space-4);
 	}
 	.chapter-card {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+		height: 100%;
 	}
 	.meta {
 		display: flex;
@@ -127,8 +131,27 @@
 		margin: 0;
 	}
 	.card-actions {
+		margin-top: auto;
+		padding-top: var(--space-2);
 		display: flex;
-		flex-wrap: wrap;
+		flex-direction: column;
 		gap: var(--space-2);
+	}
+	.card-actions .btn {
+		width: 100%;
+	}
+	@media (min-width: 640px) {
+		.card-actions {
+			flex-direction: row;
+			flex-wrap: wrap;
+		}
+		.card-actions .btn {
+			width: auto;
+		}
+	}
+	@media (min-width: 768px) {
+		.chapter-list {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 </style>

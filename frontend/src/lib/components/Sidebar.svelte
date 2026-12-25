@@ -1,7 +1,19 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { UserEntitlements } from '$lib/api/types';
 	import { NAV_ITEMS, isActive } from '$lib/nav';
+	import { auth } from '$lib/stores/auth.svelte';
 	import Icon from './Icon.svelte';
+
+	let { entitlements = null }: { entitlements?: UserEntitlements | null } = $props();
+
+	const coachPct = $derived.by(() => {
+		if (!entitlements || !entitlements.coach_messages_limit_day) return 0;
+		return Math.min(
+			100,
+			Math.round((entitlements.coach_messages_used_today / entitlements.coach_messages_limit_day) * 100)
+		);
+	});
 </script>
 
 <aside class="sidebar">
@@ -12,9 +24,12 @@
 	<nav aria-label="Main">
 		<ul>
 			{#each NAV_ITEMS as item (item.href)}
-				{@const active = isActive(item.href, page.url.pathname)}
 				<li>
-					<a href={item.href} class={{ active }} aria-current={active ? 'page' : undefined}>
+					<a
+						href={item.href}
+						class={{ active: isActive(item.href, page.url.pathname, item.aliases) }}
+						aria-current={isActive(item.href, page.url.pathname, item.aliases) ? 'page' : undefined}
+					>
 						<Icon name={item.icon} size={20} />
 						<span>{item.label}</span>
 					</a>
@@ -22,19 +37,47 @@
 			{/each}
 		</ul>
 	</nav>
+
+	{#if auth.isSignedIn}
+		<div class="usage-card" aria-label="Plan usage">
+			<div class="usage-head">
+				<span class="plan-label">{entitlements?.active_plan_name ?? 'Free Launch'}</span>
+				{#if entitlements?.coach_messages_limit_day}
+					<span class="usage-count">
+						{entitlements.coach_messages_used_today}/{entitlements.coach_messages_limit_day}
+					</span>
+				{/if}
+			</div>
+			<p class="usage-sub">Dr. AI messages today</p>
+			<div class="usage-bar" aria-hidden="true">
+				<span style={`width: ${coachPct}%`}></span>
+			</div>
+			{#if entitlements?.payments_enabled}
+				<a class="usage-link" href="/plans">Manage plan</a>
+			{/if}
+		</div>
+	{/if}
 </aside>
 
 <style>
 	.sidebar {
-		position: fixed;
-		inset: 0 auto 0 0;
-		width: var(--sidebar-width);
+		position: sticky;
+		top: 0;
+		height: 100dvh;
+		width: 100%;
+		overflow-y: auto;
 		background: var(--color-surface);
+		border: 0;
 		border-right: 1px solid var(--color-border);
-		padding: var(--space-5) var(--space-4);
+		padding: var(--space-5) var(--space-3);
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-6);
+	}
+	@media (min-width: 1024px) {
+		.sidebar {
+			padding: var(--space-5) var(--space-4);
+		}
 	}
 	.brand {
 		display: flex;
@@ -67,7 +110,7 @@
 		padding: 0;
 		list-style: none;
 	}
-	a:not(.brand) {
+	a:not(.brand):not(.usage-link) {
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
@@ -78,14 +121,67 @@
 		text-decoration: none;
 		font-size: var(--text-sm);
 		font-weight: var(--weight-medium);
-		transition: background var(--duration-fast), color var(--duration-fast);
+		transition:
+			background var(--duration-fast),
+			color var(--duration-fast);
 	}
-	a:not(.brand):hover {
+	a:not(.brand):not(.usage-link):hover {
 		background: var(--color-surface-muted);
 	}
 	a.active {
 		background: var(--color-primary-soft);
 		color: var(--color-primary);
 		font-weight: var(--weight-semibold);
+	}
+	.usage-card {
+		margin-top: auto;
+		padding: var(--space-3) var(--space-4);
+		border-radius: var(--radius-md);
+		background: var(--color-bg);
+		border: 1px solid var(--color-border);
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.usage-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+		font-size: var(--text-xs);
+	}
+	.plan-label {
+		font-weight: var(--weight-semibold);
+		color: var(--color-text);
+	}
+	.usage-count {
+		font-weight: var(--weight-semibold);
+		color: var(--color-primary);
+	}
+	.usage-sub {
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.usage-bar {
+		height: 5px;
+		border-radius: var(--radius-full);
+		background: var(--color-border);
+		overflow: hidden;
+	}
+	.usage-bar span {
+		display: block;
+		height: 100%;
+		border-radius: var(--radius-full);
+		background: var(--color-primary);
+	}
+	.usage-link {
+		margin-top: 2px;
+		font-size: var(--text-xs);
+		font-weight: var(--weight-semibold);
+		text-decoration: none;
+	}
+	.usage-link:hover {
+		text-decoration: underline;
 	}
 </style>

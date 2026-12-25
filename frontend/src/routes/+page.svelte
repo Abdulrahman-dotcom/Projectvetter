@@ -5,6 +5,14 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 
+	const PREVIEW_CHAPTERS = [
+		{ number: 1, title: 'Introduction' },
+		{ number: 2, title: 'Literature Review' },
+		{ number: 3, title: 'Methodology' },
+		{ number: 4, title: 'Data & Results' },
+		{ number: 5, title: 'Conclusion' }
+	] as const;
+
 	let status = $state<AsyncStatus>('loading');
 	let project = $state<Project | null>(null);
 	let profile = $state<Profile | null>(null);
@@ -21,14 +29,15 @@
 
 	const firstName = $derived.by(() => {
 		const full = profile?.full_name?.trim();
-		if (full) return full.split(/\s+/)[0];
-		const email = auth.session?.email ?? '';
-		if (email.includes('@')) {
-			const handle = email.split('@')[0].replace(/[._-]+/g, ' ').trim();
-			return handle.charAt(0).toUpperCase() + handle.slice(1);
-		}
-		return 'Student';
+		if (!full) return '';
+		const first = full.split(/\s+/)[0] ?? '';
+		if (!first || first.toLowerCase() === 'admin') return '';
+		return first;
 	});
+
+	const greetingHeading = $derived(
+		firstName ? `${timeGreeting()}, ${firstName} ✨` : `${timeGreeting()} ✨`
+	);
 
 	const readyCount = $derived(
 		project ? project.chapters.filter((c) => c.status === 'ready').length : 0
@@ -61,6 +70,7 @@
 		}
 		if (ch.status === 'vetting') return 'Reviewing…';
 		if (ch.status === 'uploaded') return 'Pending Review';
+		if (nextChapter && ch.id === nextChapter.id) return 'Ready to upload';
 		return 'Up Next';
 	}
 
@@ -118,236 +128,123 @@
 		if (nextChapter) {
 			return `Ready when you are! Upload your Chapter ${nextChapter.number} (.docx or .pdf) draft and I'll check it against your department's academic standards before your supervisor sees it.`;
 		}
-		return 'All five chapters are marked ready! Head to Submit to review your Final Submission checklist.';
+		return 'All five chapters are marked ready! Head to Defense Prep to review your Final Submission checklist.';
 	});
 </script>
 
-<svelte:head><title>Home · ProjectVetter AI</title></svelte:head>
+<svelte:head><title>Overview · ProjectVetter AI</title></svelte:head>
 
-{#if !auth.ready}
-	<AsyncState status="loading" />
-{:else if !auth.isSignedIn}
-	<div class="greeting-block">
-		<h1>Welcome ✨</h1>
-		<p class="subtitle">
-			Get each chapter of your final-year project reviewed by Dr. AI before it reaches your supervisor.
-		</p>
-	</div>
-
-	<section class="hero-card signed-out-hero" aria-labelledby="next-step-title">
-		<span class="chapter-pill">GET STARTED IN 2 MINUTES</span>
-		<h2 id="next-step-title">Sign in to start your project</h2>
-		<p class="hero-desc">
-			Upload a chapter (.docx or .pdf), receive a clear score and concrete fixes, and polish your
-			draft with confidence.
-		</p>
-		<div class="hero-actions">
-			<a class="btn btn-primary" href="/login">
-				<span>Sign in with email</span>
-				<Icon name="arrow-right" size={16} />
-			</a>
-		</div>
-	</section>
-
-	<section aria-labelledby="progress-title" class="chapters-section">
-		<div class="section-head">
-			<h2 id="progress-title">Your Chapters</h2>
-			<span class="section-meta">0 of 5 Ready</span>
-		</div>
-		<AsyncState
-			status="empty"
-			emptyTitle="No chapters yet"
-			emptyMessage="Your progress across all five chapters will show here once you sign in."
-		/>
-	</section>
-{:else}
-	<AsyncState {status} {errorMessage} onretry={load}>
+<div class="home-container">
+	{#if !auth.ready}
+		<AsyncState status="loading" />
+	{:else if !auth.isSignedIn}
 		<div class="greeting-block">
-			<h1>{timeGreeting()}, {firstName} ✨</h1>
-			{#if project}
-				<p class="subtitle">
-					{project.topic}{#if project.school} · {project.school}{/if}
-				</p>
-			{:else}
-				<p class="subtitle">Let's set up your final-year project so Dr. AI can start reviewing.</p>
-			{/if}
+			<h1>Welcome ✨</h1>
+			<p class="subtitle">
+				Get each chapter of your final-year project reviewed by Dr. AI before it reaches your
+				supervisor.
+			</p>
 		</div>
 
-		{#if !project}
-			<section class="hero-card signed-out-hero" aria-labelledby="next-step-title">
-				<span class="chapter-pill">YOUR NEXT STEP</span>
-				<h2 id="next-step-title">Set up your project</h2>
-				<p class="hero-desc">
-					Tell us your topic and department, then upload your first chapter. It takes about two
-					minutes.
-				</p>
-				<div class="hero-actions">
-					<a class="btn btn-primary" href="/setup">
-						<span>Set up project</span>
-						<Icon name="arrow-right" size={16} />
-					</a>
-				</div>
-			</section>
+		<section class="hero-card" aria-labelledby="next-step-title">
+			<span class="chapter-pill">YOUR NEXT STEP</span>
+			<h2 id="next-step-title">Sign in to start your project</h2>
+			<p class="hero-desc">
+				Upload a chapter (.docx or .pdf), receive a clear score and concrete fixes, and polish your
+				draft with confidence before submitting to your lecturer.
+			</p>
+			<div class="hero-actions">
+				<a class="btn btn-primary" href="/login">
+					<span>Sign in to get started</span>
+					<Icon name="arrow-right" size={16} />
+				</a>
+			</div>
+		</section>
 
-			<section aria-labelledby="progress-title" class="chapters-section">
-				<div class="section-head">
-					<h2 id="progress-title">Your Chapters</h2>
-					<span class="section-meta">0 of 5 Ready</span>
-				</div>
-				<AsyncState
-					status="empty"
-					emptyTitle="No chapters yet"
-					emptyMessage="Your five chapters will appear here right after project setup."
-				/>
-			</section>
-		{:else}
-			<div class="dashboard-grid">
-				<div class="hero-area">
-					<p class="col-label">Your Next Step</p>
-					<section class="hero-card" aria-labelledby="next-step-title">
-						{#if nextChapter}
-							<span class="chapter-pill">
-								CHAPTER {nextChapter.number}: {nextChapter.title.toUpperCase()}
-							</span>
-							<h2 id="next-step-title">
-								{#if nextChapter.status === 'needs_fixes'}
-									Let's polish Chapter {nextChapter.number}
-								{:else if nextChapter.status === 'not_started'}
-									Start Chapter {nextChapter.number}
-								{:else}
-									Continue Chapter {nextChapter.number}
-								{/if}
-							</h2>
-							<p class="hero-desc">
-								{#if nextChapter.status === 'needs_fixes' && activeReport}
-									Your draft has {activeReport.issues.length}
-									{activeReport.issues.length === 1 ? 'note' : 'quick notes'} from Dr. AI before it's
-									ready for your supervisor. You're doing great — almost there.
-								{:else if nextChapter.status === 'not_started'}
-									Upload your Word (.docx) or PDF draft so Dr. AI can score it and show you concrete
-									fixes.
-								{:else}
-									Your latest draft is saved. Review feedback or upload an updated version anytime.
-								{/if}
-							</p>
-							<div class="hero-actions">
-								{#if nextChapter.status === 'needs_fixes'}
-									<a class="btn btn-primary" href={`/chapters/${nextChapter.id}/results`}>
-										<span>
-											Review {activeReport ? activeReport.issues.length : ''} Quick Notes
-										</span>
-										<Icon name="arrow-right" size={16} />
-									</a>
-									<a class="btn btn-secondary" href={`/chapters/${nextChapter.id}/upload`}>
-										<Icon name="paperclip" size={16} />
-										<span>Upload New Draft (.docx)</span>
-									</a>
-								{:else}
-									<a class="btn btn-primary" href={`/chapters/${nextChapter.id}/upload`}>
-										<Icon name="paperclip" size={16} />
-										<span>Upload Chapter {nextChapter.number} (.docx / .pdf)</span>
-									</a>
-								{/if}
+		<section aria-labelledby="chapters-preview-title" class="chapters-section">
+			<div class="section-head">
+				<h2 id="chapters-preview-title">Your Chapters</h2>
+				<span class="section-meta">0 of 5 Ready</span>
+			</div>
+			<ol class="chapters-grid">
+				{#each PREVIEW_CHAPTERS as ch (ch.number)}
+					<li>
+						<a class="chapter-tile locked" href="/login">
+							<div class="tile-left">
+								<span class="status-dot not_started" aria-hidden="true"></span>
+								<div class="tile-text">
+									<span class="tile-num">Ch {ch.number}</span>
+									<strong class="tile-title">{ch.title}</strong>
+									<span class="tile-status-inline not_started">Sign in to start</span>
+								</div>
 							</div>
-							<p class="hero-footnote">
-								Recommended ready score: 75% · Stored privately under your account
-							</p>
-						{:else}
-							<span class="chapter-pill pill-ready">ALL 5 CHAPTERS READY</span>
-							<h2 id="next-step-title">Your project is ready for Final Submission</h2>
-							<p class="hero-desc">
-								Every chapter is marked ready. Open Submit to check your final readiness list.
-							</p>
-							<div class="hero-actions">
-								<a class="btn btn-primary" href="/submit">
-									<span>Open Final Submission</span>
-									<Icon name="arrow-right" size={16} />
-								</a>
+							<div class="tile-right">
+								<div class="tile-meta-row">
+									<span class="tile-status-pill not_started">Up next</span>
+								</div>
+								<div class="tile-bar" aria-hidden="true">
+									<span class="tile-bar-fill" style="width: 0%"></span>
+								</div>
 							</div>
-						{/if}
-					</section>
-				</div>
+						</a>
+					</li>
+				{/each}
+			</ol>
+		</section>
+	{:else}
+		<AsyncState {status} {errorMessage} onretry={load}>
+			<div class="greeting-block">
+				<h1>{greetingHeading}</h1>
+				{#if project}
+					<p class="subtitle">
+						{project.topic}{#if project.school} · {project.school}{/if}
+					</p>
+				{:else}
+					<p class="subtitle">
+						Let's set up your final-year project so Dr. AI can start reviewing your chapters.
+					</p>
+				{/if}
+			</div>
 
-				<aside class="coach-col" aria-label="Dr. AI Coach spotlight">
-					<section class="card coach-card">
-						<div class="coach-head">
-							<span class="coach-icon"><Icon name="coach" size={20} /></span>
-							<strong>AI Coach · Dr. AI</strong>
-							<span class="coach-mode">
-								<Icon name="sparkle" size={12} />
-								<span>Academic Coach</span>
-							</span>
-						</div>
-
-						{#if tipDismissed}
-							<div class="coach-bubble">
-								<p>Nice work! Open Dr. AI anytime you want step-by-step help on a section.</p>
-							</div>
-						{:else}
-							<div class="coach-bubble">
-								<p>{coachTip}</p>
-							</div>
-						{/if}
-
-						<div class="coach-actions">
-							<a
-								class="btn btn-primary coach-btn"
-								href={nextChapter ? `/coach?chapter=${nextChapter.id}` : '/coach'}
-							>
-								<span>Show me how</span>
-								<Icon name="arrow-right" size={16} />
-							</a>
-							{#if !tipDismissed}
-								<button
-									type="button"
-									class="btn btn-ghost coach-btn"
-									onclick={() => (tipDismissed = true)}
-								>
-									Mark done
-								</button>
-							{/if}
-						</div>
-					</section>
-				</aside>
-
-				<section class="chapters-section" aria-labelledby="chapters-title">
-					<div class="section-head">
-						<h2 id="chapters-title">Your Chapters</h2>
-						<span class="section-meta">{readyCount} of {project.chapters.length} Ready</span>
+			{#if !project}
+				<section class="hero-card" aria-labelledby="next-step-title">
+					<span class="chapter-pill">YOUR NEXT STEP</span>
+					<h2 id="next-step-title">Set up your project</h2>
+					<p class="hero-desc">
+						Tell us your project topic, school, and department so Dr. AI can tailor its feedback to
+						your academic requirements. It takes about two minutes.
+					</p>
+					<div class="hero-actions">
+						<a class="btn btn-primary" href="/setup">
+							<span>Set up project</span>
+							<Icon name="arrow-right" size={16} />
+						</a>
 					</div>
+				</section>
 
+				<section aria-labelledby="chapters-locked-title" class="chapters-section">
+					<div class="section-head">
+						<h2 id="chapters-locked-title">Your Chapters</h2>
+						<span class="section-meta">0 of 5 Ready</span>
+					</div>
 					<ol class="chapters-grid">
-						{#each project.chapters as ch (ch.id)}
+						{#each PREVIEW_CHAPTERS as ch (ch.number)}
 							<li>
-								<a class="chapter-tile" href={chapterHref(ch)}>
+								<a class="chapter-tile locked" href="/setup">
 									<div class="tile-left">
-										<span class={['status-dot', ch.status]} aria-hidden="true">
-											{#if ch.status === 'ready'}
-												<Icon name="check" size={13} />
-											{/if}
-										</span>
+										<span class="status-dot not_started" aria-hidden="true"></span>
 										<div class="tile-text">
-											<span class="tile-num">Chapter {ch.number}</span>
+											<span class="tile-num">Ch {ch.number}</span>
 											<strong class="tile-title">{ch.title}</strong>
-											<span class={['tile-status-inline', ch.status]}>
-												{chapterShortStatus(ch)}
-											</span>
+											<span class="tile-status-inline not_started">Up next</span>
 										</div>
 									</div>
 									<div class="tile-right">
 										<div class="tile-meta-row">
-											<span class={['tile-status-pill', ch.status]}>
-												{chapterShortStatus(ch)}
-											</span>
-											{#if chapterProgress(ch) > 0}
-												<span class="tile-pct">{chapterProgress(ch)}%</span>
-											{/if}
+											<span class="tile-status-pill not_started">Up next</span>
 										</div>
 										<div class="tile-bar" aria-hidden="true">
-											<span
-												class={['tile-bar-fill', ch.status]}
-												style={`width: ${chapterProgress(ch)}%`}
-											></span>
+											<span class="tile-bar-fill" style="width: 0%"></span>
 										</div>
 									</div>
 								</a>
@@ -355,16 +252,180 @@
 						{/each}
 					</ol>
 				</section>
-			</div>
-		{/if}
-	</AsyncState>
-{/if}
+			{:else}
+				<div class="dashboard-grid">
+					<div class="hero-area">
+						<p class="col-label">Your Next Step</p>
+						<section class="hero-card" aria-labelledby="next-step-title">
+							{#if nextChapter}
+								<span class="chapter-pill">
+									CHAPTER {nextChapter.number}: {nextChapter.title.toUpperCase()}
+								</span>
+								<h2 id="next-step-title">
+									{#if nextChapter.status === 'needs_fixes'}
+										Let's polish Chapter {nextChapter.number}
+									{:else if nextChapter.status === 'not_started'}
+										Start Chapter {nextChapter.number}
+									{:else}
+										Continue Chapter {nextChapter.number}
+									{/if}
+								</h2>
+								<p class="hero-desc">
+									{#if nextChapter.status === 'needs_fixes' && activeReport}
+										Your draft has {activeReport.issues.length}
+										{activeReport.issues.length === 1 ? 'note' : 'quick notes'} from Dr. AI before
+										it's ready for your supervisor. You're doing great — almost there.
+									{:else if nextChapter.status === 'not_started'}
+										Upload your Word (.docx) or PDF draft so Dr. AI can score it against academic
+										standards and highlight concrete improvements.
+									{:else}
+										Your latest draft is saved. Review feedback or upload an updated version
+										anytime.
+									{/if}
+								</p>
+								<div class="hero-actions">
+									{#if nextChapter.status === 'needs_fixes'}
+										<a class="btn btn-primary" href={`/chapters/${nextChapter.id}/results`}>
+											<span>
+												Review {activeReport ? activeReport.issues.length : ''} Quick Notes
+											</span>
+											<Icon name="arrow-right" size={16} />
+										</a>
+										<a class="btn btn-secondary" href={`/chapters/${nextChapter.id}/upload`}>
+											<Icon name="paperclip" size={16} />
+											<span>Upload New Draft (.docx)</span>
+										</a>
+									{:else}
+										<a class="btn btn-primary" href={`/chapters/${nextChapter.id}/upload`}>
+											<Icon name="paperclip" size={16} />
+											<span>Upload Chapter {nextChapter.number} (.docx / .pdf)</span>
+										</a>
+									{/if}
+								</div>
+								<p class="hero-footnote">
+									Recommended ready score: 75% · Stored privately under your account
+								</p>
+							{:else}
+								<span class="chapter-pill pill-ready">ALL 5 CHAPTERS READY</span>
+								<h2 id="next-step-title">Your project is ready for Defense Prep</h2>
+								<p class="hero-desc">
+									Every chapter is marked ready. Open Defense Prep to review your final readiness
+									checklist.
+								</p>
+								<div class="hero-actions">
+									<a class="btn btn-primary" href="/defense-prep">
+										<span>Open Defense Prep</span>
+										<Icon name="arrow-right" size={16} />
+									</a>
+								</div>
+							{/if}
+						</section>
+					</div>
+
+					<aside class="coach-col" aria-label="Dr. AI Coach spotlight">
+						<section class="card coach-card">
+							<div class="coach-head">
+								<span class="coach-icon"><Icon name="coach" size={20} /></span>
+								<strong>AI Coach · Dr. AI</strong>
+								<span class="coach-mode">
+									<Icon name="sparkle" size={12} />
+									<span>Academic Coach</span>
+								</span>
+							</div>
+
+							{#if tipDismissed}
+								<div class="coach-bubble">
+									<p>Nice work! Open Dr. AI anytime you want step-by-step help on a section.</p>
+								</div>
+							{:else}
+								<div class="coach-bubble">
+									<p>{coachTip}</p>
+								</div>
+							{/if}
+
+							<div class="coach-actions">
+								<a
+									class="btn btn-primary coach-btn"
+									href={nextChapter ? `/coach?chapter=${nextChapter.id}` : '/coach'}
+								>
+									<span>Show me how</span>
+									<Icon name="arrow-right" size={16} />
+								</a>
+								{#if !tipDismissed}
+									<button
+										type="button"
+										class="btn btn-ghost coach-btn"
+										onclick={() => (tipDismissed = true)}
+									>
+										Mark done
+									</button>
+								{/if}
+							</div>
+						</section>
+					</aside>
+
+					<section class="chapters-section" aria-labelledby="chapters-title">
+						<div class="section-head">
+							<h2 id="chapters-title">Your Chapters</h2>
+							<span class="section-meta">{readyCount} of {project.chapters.length} Ready</span>
+						</div>
+
+						<ol class="chapters-grid">
+							{#each project.chapters as ch (ch.id)}
+								<li>
+									<a class="chapter-tile" href={chapterHref(ch)}>
+										<div class="tile-left">
+											<span class={['status-dot', ch.status]} aria-hidden="true">
+												{#if ch.status === 'ready'}
+													<Icon name="check" size={13} />
+												{/if}
+											</span>
+											<div class="tile-text">
+												<span class="tile-num">Ch {ch.number}</span>
+												<strong class="tile-title">{ch.title}</strong>
+												<span class={['tile-status-inline', ch.status]}>
+													{chapterShortStatus(ch)}
+												</span>
+											</div>
+										</div>
+										<div class="tile-right">
+											<div class="tile-meta-row">
+												<span class={['tile-status-pill', ch.status]}>
+													{chapterShortStatus(ch)}
+												</span>
+												{#if chapterProgress(ch) > 0}
+													<span class="tile-pct">{chapterProgress(ch)}%</span>
+												{/if}
+											</div>
+											<div class="tile-bar" aria-hidden="true">
+												<span
+													class={['tile-bar-fill', ch.status]}
+													style={`width: ${chapterProgress(ch)}%`}
+												></span>
+											</div>
+										</div>
+									</a>
+								</li>
+							{/each}
+						</ol>
+					</section>
+				</div>
+			{/if}
+		</AsyncState>
+	{/if}
+</div>
 
 <style>
+	.home-container {
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-5);
+	}
 	.greeting-block {
 		text-align: center;
-		max-width: 640px;
-		margin: var(--space-2) auto var(--space-6);
+		max-width: var(--prose-max);
+		margin: 0 auto;
 	}
 	.greeting-block h1 {
 		font-size: var(--text-2xl);
@@ -377,7 +438,7 @@
 	}
 	.col-label {
 		display: none;
-		margin: 0 0 var(--space-3);
+		margin: 0 0 var(--space-2);
 		font-size: var(--text-sm);
 		font-weight: var(--weight-semibold);
 		color: var(--color-text);
@@ -389,7 +450,7 @@
 			'hero'
 			'coach'
 			'chapters';
-		gap: var(--space-6);
+		gap: var(--space-5);
 		align-items: start;
 	}
 	.hero-area {
@@ -403,8 +464,12 @@
 	.chapters-section {
 		grid-area: chapters;
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
 	}
 	.hero-card {
+		width: 100%;
 		background: var(--gradient-hero);
 		border: 1px solid var(--color-pill-border);
 		border-radius: var(--radius-xl);
@@ -413,10 +478,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-	}
-	.signed-out-hero {
-		max-width: 640px;
-		margin: 0 auto var(--space-8);
 	}
 	.chapter-pill {
 		align-self: flex-start;
@@ -442,16 +503,16 @@
 		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--color-neutral-700);
-		max-width: 56ch;
+		max-width: var(--prose-max);
 	}
 	.hero-actions {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-		margin-top: var(--space-2);
+		margin-top: var(--space-1);
 	}
 	.hero-footnote {
-		margin: var(--space-1) 0 0;
+		margin: 0;
 		font-size: var(--text-xs);
 		color: var(--color-text-muted);
 		text-align: center;
@@ -502,11 +563,6 @@
 	.coach-btn {
 		width: 100%;
 	}
-	.chapters-section {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-	}
 	.section-head {
 		display: flex;
 		align-items: baseline;
@@ -531,7 +587,11 @@
 		grid-template-columns: 1fr;
 		gap: var(--space-3);
 	}
+	.chapters-grid li {
+		display: flex;
+	}
 	.chapter-tile {
+		flex: 1;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -548,7 +608,12 @@
 			box-shadow var(--duration-fast),
 			transform var(--duration-fast);
 	}
+	.chapter-tile.locked {
+		border-style: dashed;
+		background: var(--color-surface);
+	}
 	.chapter-tile:hover {
+		border-style: solid;
 		border-color: var(--color-primary-300);
 		box-shadow: var(--shadow-md);
 		transform: translateY(-1px);
@@ -640,7 +705,7 @@
 	.tile-status-pill.uploaded,
 	.tile-status-pill.vetting {
 		background: var(--color-surface-muted);
-		color: var(--color-text-muted);
+		color: var(--color-neutral-700);
 	}
 	.tile-pct {
 		font-size: var(--text-xs);
@@ -668,6 +733,9 @@
 		.hero-footnote {
 			text-align: left;
 		}
+		.chapters-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 	@media (min-width: 1024px) {
 		.greeting-block h1 {
@@ -681,26 +749,22 @@
 			grid-template-areas:
 				'hero coach'
 				'chapters coach';
-			gap: var(--space-6);
+			gap: var(--space-5);
 		}
 		.coach-col {
-			padding-top: calc(var(--text-sm) + var(--space-4));
+			padding-top: calc(var(--text-sm) + var(--space-3));
 		}
 		.chapters-grid {
 			grid-template-columns: repeat(5, minmax(0, 1fr));
 			gap: var(--space-3);
 			align-items: stretch;
 		}
-		.chapters-grid li {
-			display: flex;
-		}
 		.chapter-tile {
-			flex: 1;
 			height: 100%;
 			flex-direction: column;
 			align-items: stretch;
 			justify-content: space-between;
-			min-height: 136px;
+			min-height: 128px;
 			padding: var(--space-4) var(--space-3);
 		}
 		.tile-left {

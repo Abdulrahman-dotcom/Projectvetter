@@ -420,8 +420,11 @@
 	}
 	.score-actions {
 		display: flex;
-		flex-wrap: wrap;
+		flex-direction: column;
 		gap: var(--space-3);
+	}
+	.score-actions .btn {
+		width: 100%;
 	}
 	.manual-warning {
 		padding: var(--space-4);
@@ -431,8 +434,23 @@
 	}
 	.warn-actions {
 		display: flex;
-		flex-wrap: wrap;
+		flex-direction: column;
 		gap: var(--space-3);
+	}
+	.warn-actions .btn {
+		width: 100%;
+	}
+	@media (min-width: 640px) {
+		.score-actions,
+		.warn-actions {
+			flex-direction: row;
+			flex-wrap: wrap;
+			align-items: center;
+		}
+		.score-actions .btn,
+		.warn-actions .btn {
+			width: auto;
+		}
 	}
 	.section {
 		margin-bottom: var(--space-8);

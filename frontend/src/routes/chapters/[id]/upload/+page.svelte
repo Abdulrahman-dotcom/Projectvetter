@@ -4,7 +4,7 @@
 	import { api } from '$lib/api/client';
 	import type { Chapter, ChapterVersion } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
-	import FlowHeader from '$lib/components/FlowHeader.svelte';
+	import FormShell from '$lib/components/FormShell.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { formatBytes, formatShortDate } from '$lib/copy';
 	import { auth } from '$lib/stores/auth.svelte';
@@ -143,10 +143,10 @@
 
 <svelte:head><title>Upload chapter · ProjectVetter AI</title></svelte:head>
 
-<FlowHeader
+<FormShell
 	title={chapter ? `Chapter ${chapter.number}: ${chapter.title}` : 'Upload chapter'}
 	backHref="/chapters"
-/>
+>
 
 {#if !auth.ready}
 	<AsyncState status="loading" />
@@ -259,6 +259,7 @@
 		{/if}
 	</AsyncState>
 {/if}
+</FormShell>
 
 <style>
 	.upload-card {

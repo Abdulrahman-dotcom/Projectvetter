@@ -257,10 +257,24 @@
 	}
 	.code-row {
 		display: flex;
+		flex-direction: column;
 		gap: var(--space-2);
 	}
 	.code-row input {
 		flex: 1;
+		min-width: 0;
+	}
+	.code-row .btn {
+		width: 100%;
+	}
+	@media (min-width: 640px) {
+		.code-row {
+			flex-direction: row;
+			align-items: stretch;
+		}
+		.code-row .btn {
+			width: auto;
+		}
 	}
 	.instalment-toggle {
 		display: flex;
@@ -271,7 +285,7 @@
 	}
 	.plan-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
 		gap: var(--space-4);
 		margin-bottom: var(--space-6);
 	}

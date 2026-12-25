@@ -2,11 +2,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 const DESTINATIONS = [
-	{ label: 'Home', path: '/', heading: /Welcome/ },
+	{ label: 'Overview', path: '/', heading: /Welcome/ },
 	{ label: 'Chapters', path: '/chapters', heading: 'Chapters' },
 	{ label: 'Dr. AI', path: '/coach', heading: 'Dr. AI' },
-	{ label: 'Submit', path: '/submit', heading: 'Final Submission' },
-	{ label: 'Profile', path: '/profile', heading: 'Profile' }
+	{ label: 'Defense Prep', path: '/defense-prep', heading: 'Defense Prep' },
+	{ label: 'Account', path: '/account', heading: 'Account' }
 ];
 
 test('primary navigation reaches all five destinations', async ({ page }) => {
@@ -37,8 +37,8 @@ test('uses a bottom tab bar on mobile and a sidebar on desktop', async ({ page, 
 });
 
 test('deep links work (SPA fallback)', async ({ page }) => {
-	await page.goto('/submit');
-	await expect(page.getByRole('heading', { level: 1, name: 'Final Submission' })).toBeVisible();
+	await page.goto('/defense-prep');
+	await expect(page.getByRole('heading', { level: 1, name: 'Defense Prep' })).toBeVisible();
 });
 
 for (const d of DESTINATIONS) {

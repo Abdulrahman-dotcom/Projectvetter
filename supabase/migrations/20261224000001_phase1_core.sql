@@ -92,23 +92,23 @@ set search_path = public
 as $$
 declare
     v_free_end_text text;
-    v_is_founding boolean := false;
+    v_is_founding boolean := true;
     v_code text;
 begin
-    select value #>> '{}' into v_free_end_text
-    from public.app_config
-    where key = 'free_period_ends_at';
+    begin
+        select value #>> '{}' into v_free_end_text
+        from public.app_config
+        where key = 'free_period_ends_at';
 
-    if v_free_end_text is not null and v_free_end_text <> 'null' and v_free_end_text <> '' then
-        if now() < v_free_end_text::timestamptz then
-            v_is_founding := true;
+        if v_free_end_text is not null and v_free_end_text <> 'null' and v_free_end_text <> '' then
+            v_is_founding := now() < v_free_end_text::timestamptz;
         end if;
-    else
-        -- Before launch date is locked, early signups count as founding students.
+    exception when others then
         v_is_founding := true;
-    end if;
+    end;
 
-    v_code := upper(substr(encode(gen_random_bytes(6), 'hex'), 1, 8));
+    -- Built-in md5 avoids pgcrypto schema lookup issues on Supabase.
+    v_code := upper(substr(md5(new.id::text || clock_timestamp()::text || random()::text), 1, 8));
 
     insert into public.profiles (user_id, is_founding_student, referral_code)
     values (new.id, v_is_founding, v_code)

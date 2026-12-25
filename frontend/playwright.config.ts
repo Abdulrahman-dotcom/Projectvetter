@@ -10,7 +10,13 @@ export default defineConfig({
 		command: 'npm run build && npm run preview',
 		port: 4173,
 		reuseExistingServer: !process.env.CI,
-		timeout: 120_000
+		timeout: 120_000,
+		env: {
+			PUBLIC_SUPABASE_URL: '',
+			PUBLIC_SUPABASE_ANON_KEY: '',
+			VITE_SUPABASE_URL: '',
+			VITE_SUPABASE_ANON_KEY: ''
+		}
 	},
 	projects: [
 		{ name: 'mobile', use: { ...devices['Pixel 7'] } },

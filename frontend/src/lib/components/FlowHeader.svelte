@@ -41,19 +41,26 @@
 	.flow-header {
 		display: flex;
 		align-items: center;
-		gap: var(--space-3);
+		gap: var(--space-2);
 		margin-bottom: var(--space-3);
+		width: 100%;
 	}
 	.back {
-		display: grid;
-		place-items: center;
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-start;
 		width: 44px;
 		height: 44px;
 		border-radius: var(--radius-full);
 		color: var(--color-text);
+		flex-shrink: 0;
 	}
 	.back:hover {
 		background: var(--color-surface-muted);
+		justify-content: center;
+	}
+	.titles {
+		min-width: 0;
 	}
 	h1 {
 		font-size: var(--text-xl);

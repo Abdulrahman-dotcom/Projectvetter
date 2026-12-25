@@ -109,7 +109,23 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    payload = _decode_token(credentials.credentials, settings)
+    token = credentials.credentials
+    # Local preview mode only (when running locally without Supabase keys configured).
+    # Never accepted in test, staging, or production, or once Supabase is configured.
+    if (
+        settings.environment == "local"
+        and not settings.supabase_configured
+        and (token == "local-preview-token" or token.startswith("local-preview-token:"))  # noqa: S105
+    ):
+        raw_email = token.split(":", 1)[1].strip().lower() if ":" in token else ""
+        preview_email = raw_email or "student@local.preview"
+        return CurrentUser(
+            user_id=f"local-{preview_email}",
+            email=preview_email,
+            access_token=token,
+        )
+
+    payload = _decode_token(token, settings)
     sub = payload.get("sub")
     if not isinstance(sub, str) or not sub:
         raise HTTPException(

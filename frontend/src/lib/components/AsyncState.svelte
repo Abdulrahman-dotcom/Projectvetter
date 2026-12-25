@@ -4,13 +4,16 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import Icon from './Icon.svelte';
+	import EmptyState from './EmptyState.svelte';
+	import Icon, { type IconName } from './Icon.svelte';
 
 	let {
 		status,
 		emptyTitle = 'Nothing here yet',
 		emptyMessage = '',
-		errorMessage = "Something went wrong on our side. Your work is safe. Please try again.",
+		emptyIcon = 'inbox',
+		boxed = true,
+		errorMessage = 'Something went wrong on our side. Your work is safe. Please try again.',
 		slowAfterMs = 8000,
 		onretry,
 		emptyAction,
@@ -19,6 +22,8 @@
 		status: AsyncStatus;
 		emptyTitle?: string;
 		emptyMessage?: string;
+		emptyIcon?: IconName;
+		boxed?: boolean;
 		errorMessage?: string;
 		slowAfterMs?: number;
 		onretry?: () => void;
@@ -43,11 +48,13 @@
 		</div>
 		<span class="visually-hidden">Loading…</span>
 		{#if slow}
-			<p class="hint">This is taking longer than usual. Your network may be slow, so please hold on.</p>
+			<p class="hint">
+				This is taking longer than usual. Your network may be slow, so please hold on.
+			</p>
 		{/if}
 	</div>
 {:else if status === 'error'}
-	<div class="state error" role="alert">
+	<div class={['state', 'error', { 'card boxed': boxed }]} role="alert">
 		<Icon name="alert" size={32} />
 		<p>{errorMessage}</p>
 		{#if onretry}
@@ -55,12 +62,7 @@
 		{/if}
 	</div>
 {:else if status === 'empty'}
-	<div class="state empty">
-		<Icon name="inbox" size={32} />
-		<h2>{emptyTitle}</h2>
-		{#if emptyMessage}<p>{emptyMessage}</p>{/if}
-		{#if emptyAction}{@render emptyAction()}{/if}
-	</div>
+	<EmptyState title={emptyTitle} message={emptyMessage} icon={emptyIcon} action={emptyAction} />
 {:else if children}
 	{@render children()}
 {/if}
@@ -75,13 +77,15 @@
 		padding: var(--space-8) var(--space-4);
 		color: var(--color-text-muted);
 	}
-	.state h2 {
-		color: var(--color-text);
-		font-size: var(--text-lg);
-		margin: 0;
+	.boxed {
+		max-width: 540px;
+		margin: var(--space-6) auto;
+		padding: var(--space-10) var(--space-6);
+		border-radius: var(--radius-xl);
+		box-shadow: var(--shadow-md);
 	}
 	.state p {
-		max-width: 36ch;
+		max-width: 42ch;
 		margin: 0;
 	}
 	.error {

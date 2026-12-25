@@ -58,6 +58,11 @@ def test_profile_get_update_and_delete(api: TestClient) -> None:
     )
     assert up.status_code == 201
 
+    exported = api.get("/api/v1/me/export", headers=headers)
+    assert exported.status_code == 200
+    assert exported.json()["profile"]["full_name"] == "Ada Okafor"
+    assert exported.json()["project"]["id"] == proj.json()["id"]
+
     deleted = api.delete("/api/v1/me", headers=headers)
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True

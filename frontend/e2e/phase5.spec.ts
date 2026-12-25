@@ -72,10 +72,9 @@ test('Phase 5: Submit tab shows locked checklist + shortcut, then unlocks when a
 
 	// Sign in via local preview mode.
 	await page.goto('/login');
-	await page.getByLabel('Email address').fill('ada@unilag.edu.ng');
-	await page.getByRole('button', { name: 'Send sign-in code' }).click();
-	await page.getByLabel('6-digit code').fill('123456');
-	await page.getByRole('button', { name: 'Verify and continue' }).click();
+	await page.getByLabel('Username').fill('ada_unilag');
+	await page.getByLabel('Password', { exact: true }).fill('password123');
+	await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL('/');
 
 	// 1. Locked state (2 of 5 ready) shows shortcut to Chapter 3.
