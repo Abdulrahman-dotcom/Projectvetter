@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { trackEvent } from '$lib/analytics';
 	import AuthShell from '$lib/components/AuthShell.svelte';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { auth, validateEmail, validateUsername } from '$lib/stores/auth.svelte';
@@ -171,6 +172,7 @@
 				await goto(safeNext);
 			} else {
 				await auth.signUpWithPassword(username, email, password, firstName);
+				trackEvent('sign_up');
 				await goto('/setup');
 			}
 		} catch (err) {

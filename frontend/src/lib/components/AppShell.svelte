@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
+	import { initAnalytics } from '$lib/analytics';
 	import { api } from '$lib/api/client';
 	import type { ProjectReadiness, UserEntitlements } from '$lib/api/types';
 	import { computeReadiness } from '$lib/readiness';
@@ -27,6 +28,7 @@
 	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname));
 
 	onMount(async () => {
+		initAnalytics();
 		try {
 			const cfg = await api.getPublicConfig();
 			paymentsEnabled = cfg.payments_enabled;

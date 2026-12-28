@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackEvent } from '$lib/analytics';
 	import { api } from '$lib/api/client';
 	import type { ChapterReadinessItem, ProjectReadiness } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
@@ -79,6 +80,7 @@
 				`/projects/${readiness.project_id}/export/all.zip`,
 				`ProjectVetter_${auth.session?.username || 'student'}_DefensePack.zip`
 			);
+			trackEvent('defense_pack_built', { export_format: 'zip' });
 			toast.show(`Defense pack ready: ${file}`, 'success');
 		} catch (err) {
 			toast.show(err instanceof Error ? err.message : 'Could not build defense pack.', 'error');

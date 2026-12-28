@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { trackEvent } from '$lib/analytics';
 	import { api, ApiError } from '$lib/api/client';
 	import type { Chapter, IssueSeverity, VettingReport } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
@@ -46,6 +47,7 @@
 			try {
 				report = await api.getLatestReport(chapterId);
 				status = 'ready';
+				trackEvent('review_viewed', { chapter_number: ch.number });
 			} catch (err) {
 				if (err instanceof ApiError && err.status === 404) {
 					report = null;

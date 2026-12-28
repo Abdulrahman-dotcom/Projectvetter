@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackEvent } from '$lib/analytics';
 	import { api } from '$lib/api/client';
 	import { toast } from '$lib/stores/toast.svelte';
 	import Icon from './Icon.svelte';
@@ -51,6 +52,7 @@
 				opt.path,
 				opt.fallbackFilename ?? `ProjectVetter_export_${opt.id}`
 			);
+			trackEvent('export_downloaded', { export_format: opt.id });
 			toast.show(`Downloaded ${filename}`, 'success');
 		} catch (err) {
 			toast.show(

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { trackEvent } from '$lib/analytics';
 	import { api } from '$lib/api/client';
 	import FormShell from '$lib/components/FormShell.svelte';
 	import WizardActions from '$lib/components/WizardActions.svelte';
@@ -73,6 +74,7 @@
 				supervisor_name: supervisorName.trim(),
 				chapter_titles: chapterTitles.map((t) => t.trim())
 			});
+			trackEvent('project_created');
 			toast.show('Project saved! Upload your first chapter to get started.');
 			await goto('/chapters');
 		} catch (err) {

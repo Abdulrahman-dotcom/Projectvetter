@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # Formatly HTTP service (Phase 5, behind formatting_enabled flag).
     formatly_api_url: str = ""
 
+    # Error tracking (Phase 8, optional Sentry DSN; PII is scrubbed before send).
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

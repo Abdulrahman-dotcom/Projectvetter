@@ -63,6 +63,8 @@ Never commit `.env`, `.env.local`, service-role keys, or API keys.
 | `PAYSTACK_PUBLIC_KEY` | Future | Paystack public key |
 | `FRONTEND_URL` | No | Public frontend base URL |
 | `FORMATLY_API_URL` | Optional | External Formatly formatting service URL |
+| `SENTRY_DSN` | Optional (prod) | Sentry DSN for PII-scrubbed backend error reporting |
+| `SENTRY_TRACES_SAMPLE_RATE` | No | Optional Sentry trace sample rate (`0.0` default) |
 
 ### Frontend (`frontend/.env` & Vercel Frontend Environment — Public Only)
 | Variable | Required | Purpose |
@@ -70,6 +72,11 @@ Never commit `.env`, `.env.local`, service-role keys, or API keys.
 | `PUBLIC_API_URL` | Yes | Backend API base URL (e.g. `/api/v1` on Vercel, `http://localhost:8000/api/v1` locally) |
 | `PUBLIC_SUPABASE_URL` | Yes (prod) | Public Supabase project URL |
 | `PUBLIC_SUPABASE_ANON_KEY` | Yes (prod) | Public Supabase publishable/anon key |
+| `PUBLIC_SENTRY_DSN` | Optional (prod) | Public Sentry DSN for PII-scrubbed frontend error reporting |
+| `PUBLIC_PLAUSIBLE_DOMAIN` | Optional (prod) | Plausible domain (e.g. `projectvetter.vercel.app`) for cookie-free funnel analytics |
+| `PUBLIC_PLAUSIBLE_SCRIPT_URL` | Optional | Custom Plausible script URL (defaults to `https://plausible.io/js/script.tagged-events.js`) |
+| `PUBLIC_UMAMI_WEBSITE_ID` | Optional | Umami website ID (alternative to Plausible) |
+| `PUBLIC_UMAMI_SCRIPT_URL` | Optional | Umami script URL (required when using Umami) |
 
 ---
 
@@ -117,8 +124,13 @@ Always take a backup before applying schema changes:
 2. **Storage Bucket Backup (`chapters`)**
    - Go to **Supabase Dashboard → Storage → `chapters`**.
    - Download important files manually or archive them with a service-role script into an encrypted local folder (never inside this Git repository).
-3. **Verify & Restore**
-   - Test restores on a staging Supabase project before relying on a backup.
+3. **Verify & Restore (Disaster Recovery Runbook)**
+   - **Enable & verify backups**: On Supabase Pro, confirm **Daily Backups** (and **Point-in-Time Recovery** if enabled) are active under **Database → Backups**. On Free plans, run the `supabase db dump` commands above weekly and store encrypted dumps outside Git.
+   - **Restore Postgres**:
+     - *Pro plan*: Open **Database → Backups**, pick the last healthy daily snapshot or PITR timestamp, and click **Restore** (or restore into a new staging project first to verify row counts).
+     - *Free plan / SQL dump*: Create a fresh database or staging project and replay `psql "$DATABASE_URL" -f backup_schema.sql` followed by `psql "$DATABASE_URL" -f backup_data.sql`.
+   - **Restore Storage**: Re-upload archived `chapters` bucket objects preserving the exact `{user_id}/{project_id}/ch{n}/...` paths so `chapter_versions.storage_path` references remain valid.
+   - **Post-restore verification**: Check `/health`, sign in with a test student account, open a chapter review, and confirm a PDF/DOCX export succeeds before reopening traffic.
 
 ---
 

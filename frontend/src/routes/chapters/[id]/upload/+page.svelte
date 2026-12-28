@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { trackEvent } from '$lib/analytics';
 	import { api, ApiError } from '$lib/api/client';
 	import type { Chapter, ChapterVersion } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
@@ -177,6 +178,7 @@
 		uploadError = '';
 		uploadSuccess = '';
 		try {
+			const uploadedFileType = selectedFile.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'docx';
 			const attemptKey = uploadAttemptKey || newAttemptKey();
 			const created = await api.uploadChapterVersion(
 				chapter.id,
@@ -186,6 +188,10 @@
 				},
 				attemptKey
 			);
+			trackEvent('chapter_uploaded', {
+				chapter_number: chapter.number,
+				file_type: uploadedFileType
+			});
 			versions = [created, ...versions.filter((v) => v.id !== created.id)];
 			chapter = { ...chapter, status: created.job_id ? 'vetting' : 'uploaded', current_version_id: created.id };
 			selectedFile = null;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackEvent } from '$lib/analytics';
 	import { api } from '$lib/api/client';
 	import type { Chapter, Profile, Project, ProjectReadiness, VettingReport } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
@@ -115,6 +116,9 @@
 	function handleMarkTipDone() {
 		if (tipStriking || tipDismissed) return;
 		tipStriking = true;
+		trackEvent('note_resolved', {
+			chapter_number: nextChapter?.number
+		});
 		window.setTimeout(() => {
 			tipDismissed = true;
 			tipStriking = false;
@@ -215,6 +219,7 @@
 				`/projects/${project.id}/export/all.zip`,
 				`ProjectVetter_${profile?.username || 'student'}_DefensePack.zip`
 			);
+			trackEvent('defense_pack_built', { export_format: 'zip' });
 			toast.show(`Defense pack ready: ${file}`, 'success');
 		} catch (err) {
 			toast.show(
@@ -234,6 +239,7 @@
 				`/projects/${project.id}/export/readiness.pdf`,
 				`ProjectVetter_${profile?.username || 'student'}_ReadinessReport.pdf`
 			);
+			trackEvent('export_downloaded', { export_format: 'readiness-pdf' });
 			toast.show(`Downloaded ${file}`, 'success');
 		} catch (err) {
 			toast.show(

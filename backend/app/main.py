@@ -21,6 +21,7 @@ from app.api import (
 )
 from app.config import get_settings
 from app.logging import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
+from app.monitoring import capture_exception
 
 API_PREFIX = "/api/v1"
 logger = logging.getLogger("projectvetter.main")
@@ -74,6 +75,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(Exception)
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        await capture_exception(
+            exc,
+            settings,
+            method=request.method,
+            path=request.url.path,
+        )
         return JSONResponse(
             status_code=500,
             content={"detail": "Something went wrong on our side. Please try again shortly."},
