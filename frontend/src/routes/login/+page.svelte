@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import AuthShell from '$lib/components/AuthShell.svelte';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { auth, validateEmail, validateUsername } from '$lib/stores/auth.svelte';
@@ -10,6 +11,8 @@
 	let identifier = $state('');
 	let username = $state('');
 	let email = $state('');
+	let firstName = $state('');
+	let agreedTerms = $state(false);
 	let password = $state('');
 	let confirmPassword = $state('');
 	let busy = $state(false);
@@ -21,6 +24,13 @@
 	let emailError = $state('');
 	let passwordError = $state('');
 	let confirmError = $state('');
+	let termsError = $state('');
+
+	const sessionExpired = $derived(page.url.searchParams.get('expired') === '1');
+	const safeNext = $derived.by(() => {
+		const raw = page.url.searchParams.get('next') ?? '';
+		return raw.startsWith('/') && !raw.startsWith('//') ? raw : '/';
+	});
 
 	let availability = $state<AvailabilityState>('idle');
 	let lastCheckedUsername = $state('');
@@ -34,6 +44,7 @@
 		emailError = '';
 		passwordError = '';
 		confirmError = '';
+		termsError = '';
 	}
 
 	function switchMode(next: 'signin' | 'signup') {
@@ -141,6 +152,10 @@
 				confirmError = 'Passwords do not match.';
 				valid = false;
 			}
+			if (!agreedTerms) {
+				termsError = 'Please agree to the Terms of Use and Privacy Policy to continue.';
+				valid = false;
+			}
 		}
 
 		return valid;
@@ -153,9 +168,9 @@
 		try {
 			if (mode === 'signin') {
 				await auth.signInWithPassword(identifier, password);
-				await goto('/');
+				await goto(safeNext);
 			} else {
-				await auth.signUpWithPassword(username, email, password);
+				await auth.signUpWithPassword(username, email, password, firstName);
 				await goto('/setup');
 			}
 		} catch (err) {
@@ -215,6 +230,12 @@
 				<p class="banner banner-info" role="status">
 					Local preview mode: create an account or sign in with <strong>ada_unilag</strong> /
 					<strong>ada@unilag.edu.ng</strong>.
+				</p>
+			{/if}
+
+			{#if sessionExpired && !formError}
+				<p class="banner banner-info" role="status">
+					Your session expired. Please sign in again to continue.
 				</p>
 			{/if}
 
@@ -303,6 +324,19 @@
 							<p id="email-hint" class="field-hint">Used for password reset</p>
 						{/if}
 					</div>
+					<div class="field">
+						<label for="signup-first-name">What should we call you? (optional)</label>
+						<input
+							id="signup-first-name"
+							type="text"
+							bind:value={firstName}
+							autocomplete="given-name"
+							placeholder="e.g. Ada"
+							maxlength="120"
+							disabled={busy}
+						/>
+						<p class="field-hint">Used for your greeting on the Home screen</p>
+					</div>
 				{/if}
 
 				<PasswordInput
@@ -330,6 +364,30 @@
 						error={confirmError}
 						disabled={busy}
 					/>
+
+					<div class="terms-block">
+						<label class="terms-check" for="agree-terms">
+							<input
+								id="agree-terms"
+								type="checkbox"
+								bind:checked={agreedTerms}
+								onchange={() => {
+									if (agreedTerms) termsError = '';
+								}}
+								aria-invalid={termsError ? 'true' : undefined}
+								aria-describedby={termsError ? 'terms-error' : undefined}
+								disabled={busy}
+								required
+							/>
+							<span>
+								I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Use</a> and
+								<a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+							</span>
+						</label>
+						{#if termsError}
+							<p id="terms-error" class="field-error" role="alert">{termsError}</p>
+						{/if}
+					</div>
 				{/if}
 
 				<button
@@ -430,5 +488,27 @@
 	}
 	.full {
 		width: 100%;
+	}
+	.terms-block {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		margin-bottom: var(--space-5);
+	}
+	.terms-check {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		min-height: 44px;
+		font-size: var(--text-sm);
+		color: var(--color-neutral-700);
+		cursor: pointer;
+	}
+	.terms-check input[type='checkbox'] {
+		width: 20px;
+		height: 20px;
+		flex-shrink: 0;
+		accent-color: var(--color-primary);
+		cursor: pointer;
 	}
 </style>

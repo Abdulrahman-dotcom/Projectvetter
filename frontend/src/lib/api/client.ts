@@ -51,6 +51,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 	}
 
 	if (!res.ok) {
+		if (res.status === 401 && !path.startsWith('/auth/') && auth.session) {
+			void auth.handleSessionExpired();
+		}
 		let message = 'Something went wrong. Please try again.';
 		try {
 			const payload = (await res.json()) as { detail?: string | { message?: string } };

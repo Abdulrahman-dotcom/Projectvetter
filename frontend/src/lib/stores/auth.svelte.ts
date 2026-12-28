@@ -253,7 +253,8 @@ class AuthStore {
 	async signUpWithPassword(
 		rawUsername: string,
 		rawEmail: string,
-		password: string
+		password: string,
+		rawFirstName = ''
 	): Promise<void> {
 		const uCheck = validateUsername(rawUsername);
 		if (!uCheck.valid) {
@@ -266,6 +267,7 @@ class AuthStore {
 		if (password.length < 6) {
 			throw new Error('Password must be at least 6 characters.');
 		}
+		const cleanFirstName = rawFirstName.trim();
 
 		const availability = await this.checkUsernameAvailable(uCheck.normalized);
 		if (!availability.available) {
@@ -278,7 +280,10 @@ class AuthStore {
 				email: eCheck.normalized,
 				password,
 				options: {
-					data: { username: uCheck.normalized }
+					data: {
+						username: uCheck.normalized,
+						...(cleanFirstName ? { full_name: cleanFirstName } : {})
+					}
 				}
 			});
 			if (error) {
@@ -293,6 +298,9 @@ class AuthStore {
 			}
 			if (data.session) {
 				this.session = mapSupabaseSession(data.session);
+				if (cleanFirstName) {
+					await api.updateProfile({ full_name: cleanFirstName }).catch(() => null);
+				}
 				return;
 			}
 			throw new Error("We couldn't sign you in automatically. Please try signing in.");
@@ -319,6 +327,9 @@ class AuthStore {
 		};
 		writeDemoSession(demo);
 		this.session = demo;
+		if (cleanFirstName) {
+			await api.updateProfile({ full_name: cleanFirstName }).catch(() => null);
+		}
 	}
 
 	async requestPasswordReset(email: string): Promise<void> {
@@ -357,6 +368,25 @@ class AuthStore {
 		}
 		writeDemoSession(null);
 		this.session = null;
+	}
+
+	async handleSessionExpired(returnTo?: string): Promise<void> {
+		if (!this.session) return;
+		await this.signOut();
+		if (typeof window === 'undefined') return;
+		const path = returnTo ?? window.location.pathname + window.location.search;
+		if (
+			path.startsWith('/login') ||
+			path.startsWith('/forgot-password') ||
+			path.startsWith('/reset-password')
+		) {
+			return;
+		}
+		const params = new URLSearchParams({ expired: '1' });
+		if (path.startsWith('/') && !path.startsWith('//')) {
+			params.set('next', path);
+		}
+		window.location.assign(`/login?${params.toString()}`);
 	}
 }
 
