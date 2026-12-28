@@ -496,6 +496,7 @@ def generate_defense_slides_pptx(
     project: ProjectResponse,
     reports_by_chapter: dict[str, VettingReportResponse | None],
 ) -> bytes:
+    """Generate an 11-slide final-year defense outline tailored to the student's project."""
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
@@ -518,6 +519,19 @@ def generate_defense_slides_pptx(
             p.level = 0
             p.font.size = PptxPt(20)
 
+    ch_map = {c.number: c for c in project.chapters}
+
+    def ch_label(num: int, fallback: str) -> str:
+        ch = ch_map.get(num)
+        return ch.title if ch else fallback
+
+    def ch_score_line(num: int) -> str | None:
+        ch = ch_map.get(num)
+        if not ch:
+            return None
+        rep = reports_by_chapter.get(ch.id)
+        return f"Dr. AI readiness score: {rep.overall_score}%" if rep else None
+
     # Slide 1: Cover
     cover = prs.slides.add_slide(prs.slide_layouts[0])
     if cover.shapes.title is not None:
@@ -527,43 +541,94 @@ def generate_defense_slides_pptx(
         subtitle_parts.append(f"Supervisor: {project.supervisor_name}")
     cover.placeholders[1].text = " · ".join(subtitle_parts) or "Final-Year Project Defense"
 
-    # Slides 2..6: One outline slide per chapter
-    chapter_prompts = {
-        1: [
-            "Background & motivation for the study",
-            "Clear statement of the problem",
-            "Aim, specific objectives, and research scope",
-        ],
-        2: [
-            "Key prior studies and theoretical foundation",
-            "Gaps identified in existing literature",
-            "How this project addresses those gaps",
-        ],
-        3: [
-            "Research design / system architecture",
-            "Data collection, sampling, or tools used",
-            "Validation, testing, and ethical safeguards",
-        ],
-        4: [
-            "Core findings, metrics, and visual highlights",
-            "Comparison against objectives and prior work",
-            "Key takeaways and practical implications",
-        ],
-        5: [
-            "Summary of achieved objectives",
-            "Limitations and original contribution",
-            "Actionable recommendations and future work",
-        ],
-    }
+    # Slide 2: Presentation Outline
+    add_slide(
+        "Presentation Outline",
+        [f"Chapter {c.number}: {c.title}" for c in project.chapters]
+        + ["Key Takeaways, Limitations & Panel Q&A"],
+    )
 
-    for ch in project.chapters:
-        rep = reports_by_chapter.get(ch.id)
-        bullets = list(chapter_prompts.get(ch.number, ["Key points from this chapter"]))
-        if rep is not None:
-            bullets.append(f"Dr. AI readiness score: {rep.overall_score}%")
-        add_slide(f"Chapter {ch.number}: {ch.title}", bullets)
+    # Slide 3: Background & Problem Statement
+    s3 = [
+        f"Context & motivation for studying '{project.topic}'",
+        "Core gap or challenge observed in practice",
+        "Why solving this problem matters now",
+    ]
+    if score1 := ch_score_line(1):
+        s3.append(score1)
+    add_slide(f"1. Background & Problem ({ch_label(1, 'Introduction')})", s3)
 
-    # Final slide: Defense Q&A
+    # Slide 4: Aim, Objectives & Scope
+    add_slide(
+        "2. Aim, Specific Objectives & Scope",
+        [
+            "Overarching aim of the project",
+            "3–4 measurable specific objectives",
+            f"Scope & delimitations ({project.school or 'study setting'})",
+        ],
+    )
+
+    # Slide 5: Literature Review & Research Gap
+    s5 = [
+        "Key prior studies & theoretical framework",
+        "Strengths and limitations of existing approaches",
+        "Exact gap this project fills",
+    ]
+    if score2 := ch_score_line(2):
+        s5.append(score2)
+    add_slide(f"3. {ch_label(2, 'Literature Review')} & Gap", s5)
+
+    # Slide 6: Methodology & Design
+    s6 = [
+        "Overall research design / system architecture",
+        "Justification for chosen method over alternatives",
+        "Step-by-step workflow or implementation stages",
+    ]
+    if score3 := ch_score_line(3):
+        s6.append(score3)
+    add_slide(f"4. {ch_label(3, 'Methodology')} & Design", s6)
+
+    # Slide 7: Data, Sampling & Validation
+    add_slide(
+        "5. Data, Instruments & Validation",
+        [
+            "Data sources, sample size, or test environment",
+            "Instruments, tools, and evaluation metrics used",
+            "Reliability, validity, and ethical considerations",
+        ],
+    )
+
+    # Slide 8: Key Results & Findings
+    s8 = [
+        "Headline quantitative / qualitative results",
+        "Key tables, charts, or system benchmarks",
+        "Direct evidence answering each objective",
+    ]
+    if score4 := ch_score_line(4):
+        s8.append(score4)
+    add_slide(f"6. {ch_label(4, 'Results and Discussion')}", s8)
+
+    # Slide 9: Discussion & Comparison
+    add_slide(
+        "7. Discussion & Objective Alignment",
+        [
+            "How results compare with prior literature",
+            "What worked as expected vs. unexpected findings",
+            "Practical implications for stakeholders",
+        ],
+    )
+
+    # Slide 10: Conclusion, Limitations & Recommendations
+    s10 = [
+        "Summary of original contribution",
+        "Honest technical or methodological limitations",
+        "Actionable recommendations & future work",
+    ]
+    if score5 := ch_score_line(5):
+        s10.append(score5)
+    add_slide(f"8. {ch_label(5, 'Conclusion & Recommendations')}", s10)
+
+    # Slide 11: Q&A
     add_slide(
         "Thank You — Questions & Discussion",
         [

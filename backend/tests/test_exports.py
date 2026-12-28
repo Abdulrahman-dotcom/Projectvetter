@@ -42,11 +42,22 @@ def test_project_and_chapter_exports_work_and_enforce_ownership(api: TestClient)
     assert r_pdf.content.startswith(b"%PDF-")
     assert "ProjectVetter_ada_ReadinessReport_" in r_pdf.headers["content-disposition"]
 
-    # Defense Slides PPTX
+    # Defense Slides PPTX (10-12 slides + cached on repeat download)
     r_pptx = api.get(f"/api/v1/projects/{proj_id}/export/slides.pptx", headers=headers_a)
     assert r_pptx.status_code == 200
     assert r_pptx.content.startswith(b"PK\x03\x04")
+    assert r_pptx.headers["x-export-cache"] == "MISS"
     assert "ProjectVetter_ada_DefenseSlides_" in r_pptx.headers["content-disposition"]
+
+    from pptx import Presentation
+
+    prs = Presentation(io.BytesIO(r_pptx.content))
+    assert 10 <= len(prs.slides) <= 12
+
+    r_pptx_cached = api.get(f"/api/v1/projects/{proj_id}/export/slides.pptx", headers=headers_a)
+    assert r_pptx_cached.status_code == 200
+    assert r_pptx_cached.headers["x-export-cache"] == "HIT"
+    assert r_pptx_cached.content == r_pptx.content
 
     # Mock Panel Questions PDF & DOCX
     q_pdf = api.get(f"/api/v1/projects/{proj_id}/export/questions.pdf", headers=headers_a)

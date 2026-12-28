@@ -1,5 +1,9 @@
 """Authenticated download endpoints for readiness reports, slides, questions, and ZIP packs."""
 
+import hashlib
+import json
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
@@ -25,6 +29,61 @@ _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 _PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 _ZIP_MIME = "application/zip"
 
+# Cache generated project export artifacts keyed by (user_id, project_id, kind, fingerprint).
+# Automatically regenerates whenever any chapter version, status, or report changes.
+_artifact_cache: dict[tuple[str, str, str, str], bytes] = {}
+_MAX_CACHED_ARTIFACTS = 64
+
+
+def reset_export_artifact_cache() -> None:
+    _artifact_cache.clear()
+
+
+def _project_fingerprint(
+    project: ProjectResponse,
+    reports: dict[str, VettingReportResponse | None],
+    threshold: int,
+) -> str:
+    payload = {
+        "topic": project.topic,
+        "school": project.school,
+        "department": project.department,
+        "supervisor": project.supervisor_name,
+        "threshold": threshold,
+        "chapters": [
+            {
+                "id": ch.id,
+                "number": ch.number,
+                "title": ch.title,
+                "status": ch.status,
+                "version": ch.current_version_id,
+                "report": rep.id if (rep := reports.get(ch.id)) is not None else None,
+            }
+            for ch in project.chapters
+        ],
+    }
+    raw = json.dumps(payload, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
+def _get_or_build_artifact(
+    *,
+    user_id: str,
+    project_id: str,
+    kind: str,
+    fingerprint: str,
+    builder: Callable[[], bytes],
+) -> tuple[bytes, str]:
+    key = (user_id, project_id, kind, fingerprint)
+    cached = _artifact_cache.get(key)
+    if cached is not None:
+        return cached, "HIT"
+    data = builder()
+    if len(_artifact_cache) >= _MAX_CACHED_ARTIFACTS:
+        _artifact_cache.pop(next(iter(_artifact_cache)))
+    _artifact_cache[key] = data
+    return data, "MISS"
+
 
 async def _load_owned_project_context(
     user: CurrentUser,
@@ -42,12 +101,13 @@ async def _load_owned_project_context(
     return profile.username, project, reports, cfg.ready_score_threshold
 
 
-def _attachment_response(data: bytes, media_type: str, filename: str) -> Response:
-    return Response(
-        content=data,
-        media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+def _attachment_response(
+    data: bytes, media_type: str, filename: str, cache_status: str | None = None
+) -> Response:
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    if cache_status:
+        headers["X-Export-Cache"] = cache_status
+    return Response(content=data, media_type=media_type, headers=headers)
 
 
 @router.get("/projects/{project_id}/export/readiness.pdf")
@@ -59,11 +119,19 @@ async def export_readiness_pdf(
     username, project, reports, threshold = await _load_owned_project_context(
         user, project_id, store
     )
-    pdf_bytes = generate_readiness_pdf(project, reports, threshold)
+    fp = _project_fingerprint(project, reports, threshold)
+    pdf_bytes, cache_status = _get_or_build_artifact(
+        user_id=user.user_id,
+        project_id=project_id,
+        kind="readiness.pdf",
+        fingerprint=fp,
+        builder=lambda: generate_readiness_pdf(project, reports, threshold),
+    )
     return _attachment_response(
         pdf_bytes,
         _PDF_MIME,
         build_export_filename(username, "ReadinessReport", "pdf"),
+        cache_status,
     )
 
 
@@ -73,12 +141,22 @@ async def export_defense_slides_pptx(
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
 ) -> Response:
-    username, project, reports, _ = await _load_owned_project_context(user, project_id, store)
-    pptx_bytes = generate_defense_slides_pptx(project, reports)
+    username, project, reports, threshold = await _load_owned_project_context(
+        user, project_id, store
+    )
+    fp = _project_fingerprint(project, reports, threshold)
+    pptx_bytes, cache_status = _get_or_build_artifact(
+        user_id=user.user_id,
+        project_id=project_id,
+        kind="slides.pptx",
+        fingerprint=fp,
+        builder=lambda: generate_defense_slides_pptx(project, reports),
+    )
     return _attachment_response(
         pptx_bytes,
         _PPTX_MIME,
         build_export_filename(username, "DefenseSlides", "pptx"),
+        cache_status,
     )
 
 
@@ -88,12 +166,22 @@ async def export_mock_questions_pdf(
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
 ) -> Response:
-    username, project, reports, _ = await _load_owned_project_context(user, project_id, store)
-    pdf_bytes = generate_questions_pdf(project, reports)
+    username, project, reports, threshold = await _load_owned_project_context(
+        user, project_id, store
+    )
+    fp = _project_fingerprint(project, reports, threshold)
+    pdf_bytes, cache_status = _get_or_build_artifact(
+        user_id=user.user_id,
+        project_id=project_id,
+        kind="questions.pdf",
+        fingerprint=fp,
+        builder=lambda: generate_questions_pdf(project, reports),
+    )
     return _attachment_response(
         pdf_bytes,
         _PDF_MIME,
         build_export_filename(username, "MockPanelQuestions", "pdf"),
+        cache_status,
     )
 
 
@@ -103,12 +191,22 @@ async def export_mock_questions_docx(
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
 ) -> Response:
-    username, project, reports, _ = await _load_owned_project_context(user, project_id, store)
-    docx_bytes = generate_questions_docx(project, reports)
+    username, project, reports, threshold = await _load_owned_project_context(
+        user, project_id, store
+    )
+    fp = _project_fingerprint(project, reports, threshold)
+    docx_bytes, cache_status = _get_or_build_artifact(
+        user_id=user.user_id,
+        project_id=project_id,
+        kind="questions.docx",
+        fingerprint=fp,
+        builder=lambda: generate_questions_docx(project, reports),
+    )
     return _attachment_response(
         docx_bytes,
         _DOCX_MIME,
         build_export_filename(username, "MockPanelQuestions", "docx"),
+        cache_status,
     )
 
 
@@ -121,16 +219,24 @@ async def export_defense_pack_zip(
     username, project, reports, threshold = await _load_owned_project_context(
         user, project_id, store
     )
-    zip_bytes = generate_defense_pack_zip(
-        username=username,
-        project=project,
-        reports_by_chapter=reports,
-        ready_score_threshold=threshold,
+    fp = _project_fingerprint(project, reports, threshold)
+    zip_bytes, cache_status = _get_or_build_artifact(
+        user_id=user.user_id,
+        project_id=project_id,
+        kind="all.zip",
+        fingerprint=fp,
+        builder=lambda: generate_defense_pack_zip(
+            username=username,
+            project=project,
+            reports_by_chapter=reports,
+            ready_score_threshold=threshold,
+        ),
     )
     return _attachment_response(
         zip_bytes,
         _ZIP_MIME,
         build_export_filename(username, "DefensePack", "zip"),
+        cache_status,
     )
 
 

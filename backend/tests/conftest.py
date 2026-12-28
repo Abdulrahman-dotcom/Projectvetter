@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.chapters import reset_upload_idempotency_cache
+from app.api.exports import reset_export_artifact_cache
 from app.api.submit import reset_exports_store
 from app.config import get_settings
 from app.db.repository import reset_in_memory_store
@@ -28,6 +29,7 @@ def _test_env(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_in_memory_queue()
     reset_billing_store()
     reset_exports_store()
+    reset_export_artifact_cache()
     reset_upload_idempotency_cache()
     upload_rate_limiter.reset()
 
