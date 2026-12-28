@@ -18,7 +18,9 @@ class Settings(BaseSettings):
     environment: Literal["local", "test", "staging", "production"] = "local"
     log_level: str = "INFO"
     # Comma-separated list of allowed browser origins for CORS.
-    cors_origins: str = Field(default="http://localhost:5173,http://localhost:4173")
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173"
+    )
 
     # Supabase
     supabase_url: str = ""
@@ -49,13 +51,17 @@ class Settings(BaseSettings):
     # Formatly HTTP service (Phase 5, behind formatting_enabled flag).
     formatly_api_url: str = ""
 
+    # Error tracking (Phase 8, optional Sentry DSN; PII is scrubbed before send).
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def supabase_configured(self) -> bool:
-        return bool(self.supabase_url and self.supabase_anon_key)
+        return bool(self.supabase_url.strip() and self.supabase_anon_key.strip())
 
 
 @lru_cache

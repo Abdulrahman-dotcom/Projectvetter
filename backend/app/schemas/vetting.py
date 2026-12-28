@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 IssueSeverity = Literal["critical", "major", "minor"]
-IssueStatus = Literal["open", "resolved"]
+IssueStatus = Literal["open", "resolved", "superseded"]
 JobStatus = Literal["pending", "running", "completed", "failed"]
 
 

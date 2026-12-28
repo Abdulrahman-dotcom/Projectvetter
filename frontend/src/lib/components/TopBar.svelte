@@ -1,24 +1,21 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import type { ReadinessSummary } from '$lib/readiness';
 	import { auth } from '$lib/stores/auth.svelte';
 	import Icon from './Icon.svelte';
 
 	let {
-		readyCount = 0,
-		totalChapters = 5,
-		hasProject = false,
+		summary,
 		isAuthRoute = false
 	}: {
-		readyCount?: number;
-		totalChapters?: number;
-		hasProject?: boolean;
+		summary: ReadinessSummary;
 		isAuthRoute?: boolean;
 	} = $props();
 
 	let menuOpen = $state(false);
 	let menuWrap: HTMLDivElement | undefined = $state();
 
-	const pct = $derived(totalChapters > 0 ? Math.round((readyCount / totalChapters) * 100) : 0);
+	const pct = $derived(summary.readinessPct);
 	const initials = $derived.by(() => {
 		const email = auth.session?.email ?? '';
 		if (!email) return 'PV';
@@ -52,14 +49,14 @@
 		<span class="brand-name">ProjectVetter <strong>AI</strong></span>
 	</a>
 
-	{#if hasProject && !isAuthRoute}
+	{#if summary.hasProject && !isAuthRoute}
 		<a
-			class="progress-pill"
+			class={['progress-pill', { 'pill-defense-ready': summary.isDefenseReady }]}
 			href="/defense-prep"
-			aria-label={`${readyCount} of ${totalChapters} chapters ready`}
+			aria-label={summary.pillLabel}
 		>
-			<span class="pill-text pill-full">{readyCount} of {totalChapters} chapters ready · {pct}%</span>
-			<span class="pill-text pill-compact">{readyCount}/{totalChapters} ready · {pct}%</span>
+			<span class="pill-text pill-full">{summary.pillLabel}</span>
+			<span class="pill-text pill-compact">{summary.pillCompactLabel}</span>
 			<span class="pill-track" aria-hidden="true">
 				<span class="pill-fill" style={`width: ${pct}%`}></span>
 			</span>
@@ -120,10 +117,13 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-3);
+		gap: var(--space-2);
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
 		height: var(--topbar-height);
 		flex-shrink: 0;
-		padding: 0 var(--space-4);
+		padding: 0 var(--space-3);
 		background: var(--color-surface);
 		border: 0;
 		border-bottom: 1px solid var(--color-border);
@@ -132,11 +132,24 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
+		min-width: 0;
+		flex-shrink: 1;
 		color: var(--color-text);
 		text-decoration: none;
-		font-size: var(--text-base);
+		font-size: var(--text-sm);
 		font-weight: var(--weight-semibold);
 		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	@media (min-width: 380px) {
+		.topbar {
+			gap: var(--space-3);
+			padding: 0 var(--space-4);
+		}
+		.brand-link {
+			font-size: var(--text-base);
+		}
 	}
 	.brand-icon {
 		display: grid;
@@ -149,14 +162,17 @@
 	.progress-pill {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
-		padding: 6px 12px;
+		align-items: center;
+		gap: 3px;
+		padding: 5px 10px;
 		border-radius: var(--radius-full);
 		background: var(--color-surface-muted);
 		border: 1px solid var(--color-border);
 		text-decoration: none;
 		color: var(--color-text);
-		min-width: 0;
+		min-width: 52px;
+		max-width: 100%;
+		flex-shrink: 0;
 	}
 	.progress-pill:hover {
 		border-color: var(--color-primary-200);
@@ -170,7 +186,7 @@
 	.pill-full {
 		display: none;
 	}
-	@media (min-width: 480px) {
+	@media (min-width: 560px) {
 		.pill-full {
 			display: inline;
 		}
@@ -191,6 +207,15 @@
 		height: 100%;
 		border-radius: var(--radius-full);
 		background: var(--color-primary);
+		transition: width var(--duration-slow) var(--ease-out);
+	}
+	.pill-defense-ready {
+		border-color: var(--color-success-600);
+		background: var(--color-success-50);
+		color: var(--color-success-700);
+	}
+	.pill-defense-ready .pill-fill {
+		background: var(--color-success-600);
 	}
 	.spacer {
 		flex: 1;
@@ -305,6 +330,11 @@
 			margin: 0 auto;
 			min-width: 220px;
 			text-align: center;
+		}
+	}
+	@media print {
+		.topbar {
+			display: none !important;
 		}
 	}
 </style>

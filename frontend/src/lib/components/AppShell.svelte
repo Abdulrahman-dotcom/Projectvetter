@@ -2,28 +2,38 @@
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
+	import { initAnalytics } from '$lib/analytics';
 	import { api } from '$lib/api/client';
-	import type { UserEntitlements } from '$lib/api/types';
+	import type { ProjectReadiness, UserEntitlements } from '$lib/api/types';
+	import { computeReadiness } from '$lib/readiness';
 	import { auth } from '$lib/stores/auth.svelte';
+	import BackendWakeBanner from './BackendWakeBanner.svelte';
 	import BottomTabBar from './BottomTabBar.svelte';
+	import FeedbackButton from './FeedbackButton.svelte';
 	import LaunchBanner from './LaunchBanner.svelte';
 	import OfflineBanner from './OfflineBanner.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import ToastHost from './ToastHost.svelte';
 	import TopBar from './TopBar.svelte';
 
 	let { children }: { children: Snippet } = $props();
 	let paymentsEnabled = $state(false);
 	let freePeriodEndsAt = $state<string | null>(null);
 	let configLoaded = $state(false);
-	let readyCount = $state(0);
-	let totalChapters = $state(5);
-	let hasProject = $state(false);
+	let readiness = $state<ProjectReadiness | null>(null);
 	let entitlements = $state<UserEntitlements | null>(null);
 
+	const readinessSummary = $derived(computeReadiness(readiness));
+
 	const AUTH_ROUTES = ['/login', '/forgot-password', '/reset-password'];
-	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname));
+	const PUBLIC_ROUTES = ['/', '/privacy', '/terms'];
+	const isPublicPage = $derived(
+		PUBLIC_ROUTES.includes(page.url.pathname) && auth.ready && !auth.isSignedIn
+	);
+	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname) || isPublicPage);
 
 	onMount(async () => {
+		initAnalytics();
 		try {
 			const cfg = await api.getPublicConfig();
 			paymentsEnabled = cfg.payments_enabled;
@@ -36,8 +46,7 @@
 
 	$effect(() => {
 		if (!auth.ready || !auth.isSignedIn) {
-			hasProject = false;
-			readyCount = 0;
+			readiness = null;
 			entitlements = null;
 			return;
 		}
@@ -45,15 +54,13 @@
 		Promise.all([
 			api.getCurrentProject().catch(() => null),
 			api.getMyEntitlements().catch(() => null)
-		]).then(([proj, ent]) => {
-			if (proj) {
-				hasProject = true;
-				totalChapters = proj.chapters.length || 5;
-				readyCount = proj.chapters.filter((c) => c.status === 'ready').length;
-			} else {
-				hasProject = false;
-			}
+		]).then(async ([proj, ent]) => {
 			entitlements = ent;
+			if (proj) {
+				readiness = await api.getProjectReadiness(proj.id).catch(() => null);
+			} else {
+				readiness = null;
+			}
 		});
 	});
 </script>
@@ -66,17 +73,35 @@
 	{/if}
 	<div class="main-col">
 		<OfflineBanner />
-		<TopBar {readyCount} {totalChapters} {hasProject} {isAuthRoute} />
+		<BackendWakeBanner />
+		<TopBar summary={readinessSummary} {isAuthRoute} />
 		{#if configLoaded && !isAuthRoute}
 			<LaunchBanner {paymentsEnabled} {freePeriodEndsAt} />
 		{/if}
 		<main id="main" tabindex="-1">
-			{@render children()}
+			{#key page.url.pathname}
+				<div class="route-stage">
+					{@render children()}
+				</div>
+			{/key}
 		</main>
+		<footer class="app-footer" aria-label="Legal links">
+			<span>ProjectVetter AI</span>
+			<nav class="footer-links" aria-label="Legal">
+				{#if auth.isSignedIn}
+					<FeedbackButton />
+					<span aria-hidden="true">·</span>
+				{/if}
+				<a href="/privacy">Privacy Policy</a>
+				<span aria-hidden="true">·</span>
+				<a href="/terms">Terms of Use</a>
+			</nav>
+		</footer>
 	</div>
 	{#if !isAuthRoute}
 		<div class="tabbar-slot"><BottomTabBar /></div>
 	{/if}
+	<ToastHost />
 </div>
 
 <style>
@@ -115,11 +140,15 @@
 		width: 100%;
 		max-width: var(--content-max);
 		margin: 0 auto;
-		padding: var(--space-6) var(--space-4)
+		padding: var(--space-8) var(--space-4)
 			calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-8));
+		scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
 		outline: none;
 		flex: 1;
 		min-width: 0;
+	}
+	.route-stage {
+		animation: pv-fade-in var(--duration-fast) var(--ease-out) both;
 	}
 	.shell.auth-mode main {
 		padding-bottom: var(--space-10);
@@ -142,7 +171,55 @@
 			display: none;
 		}
 		main {
-			padding: var(--space-6) var(--space-6) var(--space-8);
+			padding: var(--space-8) var(--space-6) var(--space-8);
+		}
+	}
+	.app-footer {
+		width: 100%;
+		max-width: var(--content-max);
+		margin: 0 auto;
+		padding: var(--space-4) var(--space-4)
+			calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-4));
+		border-top: 1px solid var(--color-border);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2) var(--space-4);
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.footer-links {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.footer-links a {
+		color: var(--color-text-muted);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.footer-links a:hover {
+		color: var(--color-primary);
+	}
+	.shell.auth-mode .app-footer {
+		padding-bottom: var(--space-6);
+	}
+	@media (min-width: 768px) {
+		.app-footer {
+			padding: var(--space-4) var(--space-6) var(--space-6);
+		}
+	}
+	@media print {
+		.sidebar-slot,
+		.tabbar-slot,
+		.skip-link,
+		.app-footer {
+			display: none !important;
+		}
+		main {
+			max-width: 100%;
+			padding: 0;
 		}
 	}
 	@media (min-width: 1024px) {

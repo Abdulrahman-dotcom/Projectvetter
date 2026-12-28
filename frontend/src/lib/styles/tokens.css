@@ -3,6 +3,7 @@
  * Contrast checked against WCAG AA (4.5:1 for body text, 3:1 for large text/UI).
  */
 :root {
+	color-scheme: light;
 	/* Royal-blue primary scale */
 	--color-primary-50: #eff4ff;
 	--color-primary-100: #dbe7fe;
@@ -63,6 +64,13 @@
 			var(--color-neutral-0) 72%
 		),
 		var(--color-neutral-0);
+	--gradient-defense-ready: linear-gradient(
+		135deg,
+		var(--color-primary-700) 0%,
+		var(--color-primary-600) 55%,
+		var(--color-primary-500) 100%
+	);
+	--shadow-glow-primary: 0 8px 24px rgb(37 99 235 / 0.32), 0 2px 6px rgb(15 23 42 / 0.12);
 	--gradient-primary-btn: linear-gradient(180deg, var(--color-primary-500) 0%, var(--color-primary-600) 100%);
 	--color-coach-bubble: var(--color-neutral-100);
 	--color-pill-bg: var(--color-primary-50);
@@ -110,6 +118,7 @@
 	--radius-lg: 18px;
 	--radius-xl: 22px;
 	--radius-full: 999px;
+	--radius-pill: var(--radius-full);
 
 	/* Elevation */
 	--shadow-sm: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.03);
@@ -125,5 +134,8 @@
 	--prose-max: 42rem; /* max-w-2xl */
 	--breakpoint-desktop: 768px;
 
-	--duration-fast: 140ms;
+	--duration-fast: 160ms;
+	--duration-base: 240ms;
+	--duration-slow: 340ms;
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }

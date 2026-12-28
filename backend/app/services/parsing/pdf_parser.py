@@ -59,8 +59,7 @@ def parse_pdf(content: bytes) -> ParsedDocument:
 
     if is_likely_scanned:
         warnings.append(
-            "This PDF appears to be a scanned image with very little readable text. "
-            "Please upload the original Word (.docx) file or a text-based PDF."
+            "This PDF looks scanned. Please upload a text-based PDF or a Word file."
         )
     elif is_too_short:
         warnings.append(

@@ -8,6 +8,7 @@ Every user-scoped method takes `CurrentUser` and enforces strict ownership:
 """
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -53,6 +54,10 @@ class DataStore(Protocol):
 
     async def update_profile(self, user: CurrentUser, data: ProfileUpdate) -> ProfileResponse: ...
 
+    async def is_username_available(self, username: str) -> bool: ...
+
+    async def resolve_login_email(self, username: str) -> str | None: ...
+
     async def delete_user_data(self, user: CurrentUser) -> None: ...
 
     async def get_current_project(self, user: CurrentUser) -> ProjectResponse | None: ...
@@ -92,6 +97,8 @@ class DataStore(Protocol):
     async def set_chapter_status(
         self, user: CurrentUser, chapter_id: str, new_status: ChapterStatus
     ) -> ChapterResponse: ...
+
+    async def supersede_chapter_issues(self, user: CurrentUser, chapter_id: str) -> None: ...
 
     async def find_cached_report(
         self,
@@ -160,6 +167,13 @@ class DataStore(Protocol):
         tokens: int = 0,
     ) -> CoachMessageResponse: ...
 
+    async def create_feedback(
+        self,
+        user: CurrentUser,
+        page: str,
+        message: str,
+    ) -> dict[str, Any]: ...
+
 
 class InMemoryDataStore:
     """In-memory repository used in tests and local dev when Supabase keys are unset."""
@@ -182,6 +196,7 @@ class InMemoryDataStore:
         self._reports: dict[str, VettingReportResponse] = {}
         self._report_cache_keys: dict[tuple[str, str, str, str], str] = {}
         self._coach_messages: dict[str, list[CoachMessageResponse]] = {}
+        self._feedback: list[dict[str, Any]] = []
 
     async def get_public_config(self) -> PublicConfigResponse:
         defaults = [
@@ -196,12 +211,33 @@ class InMemoryDataStore:
             default_chapter_titles=defaults,
         )
 
+    def _default_username_for(self, user: CurrentUser) -> str:
+        raw = (user.email or "").split("@")[0].lower()
+        clean = re.sub(r"[^a-z0-9_]+", "_", raw).strip("_")[:20]
+        if len(clean) < 3:
+            clean = f"user_{re.sub(r'[^a-z0-9]+', '', user.user_id.lower())[:8]}"
+        if len(clean) < 3:
+            clean = f"user_{uuid.uuid4().hex[:6]}"
+        candidate = clean
+        suffix = 2
+        taken = {
+            p.username.lower()
+            for uid, p in self._profiles.items()
+            if uid != user.user_id and p.username
+        }
+        while candidate.lower() in taken:
+            tail = f"_{suffix}"
+            candidate = f"{clean[: 20 - len(tail)]}{tail}"
+            suffix += 1
+        return candidate
+
     async def get_profile(self, user: CurrentUser) -> ProfileResponse:
         profile = self._profiles.get(user.user_id)
         if profile is None:
             profile = ProfileResponse(
                 user_id=user.user_id,
                 email=user.email,
+                username=self._default_username_for(user),
                 is_founding_student=True,
                 referral_code=uuid.uuid4().hex[:8].upper(),
                 created_at=datetime.now(UTC),
@@ -212,9 +248,35 @@ class InMemoryDataStore:
     async def update_profile(self, user: CurrentUser, data: ProfileUpdate) -> ProfileResponse:
         profile = await self.get_profile(user)
         updates = data.model_dump(exclude_unset=True)
+        new_username = updates.get("username")
+        if isinstance(new_username, str):
+            lower_target = new_username.lower()
+            for uid, other in self._profiles.items():
+                if (
+                    uid != user.user_id
+                    and other.username
+                    and other.username.lower() == lower_target
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="That username is already taken.",
+                    )
         updated = profile.model_copy(update=updates)
         self._profiles[user.user_id] = updated
         return updated
+
+    async def is_username_available(self, username: str) -> bool:
+        clean = username.strip().lower()
+        return not any(
+            p.username and p.username.lower() == clean for p in self._profiles.values()
+        )
+
+    async def resolve_login_email(self, username: str) -> str | None:
+        clean = username.strip().lower()
+        for p in self._profiles.values():
+            if p.username and p.username.lower() == clean:
+                return p.email
+        return None
 
     async def delete_user_data(self, user: CurrentUser) -> None:
         self._profiles.pop(user.user_id, None)
@@ -312,7 +374,7 @@ class InMemoryDataStore:
         project = self._require_project(user, project_id)
         updates = {
             k: v.strip() if isinstance(v, str) else v
-            for k, v in data.model_dump(exclude_unset=True).items()
+            for k, v in data.model_dump(exclude_unset=True, mode="json").items()
         }
         updates["updated_at"] = datetime.now(UTC)
         updated = project.model_copy(update=updates)
@@ -400,6 +462,17 @@ class InMemoryDataStore:
         updated = chapter.model_copy(update={"status": new_status, "updated_at": datetime.now(UTC)})
         self._chapters[chapter_id] = updated
         return updated
+
+    async def supersede_chapter_issues(self, user: CurrentUser, chapter_id: str) -> None:
+        self._require_chapter(user, chapter_id)
+        for rid, rep in list(self._reports.items()):
+            if rep.chapter_id != chapter_id:
+                continue
+            updated_issues = [
+                i.model_copy(update={"status": "superseded"}) if i.status == "open" else i
+                for i in rep.issues
+            ]
+            self._reports[rid] = rep.model_copy(update={"issues": updated_issues})
 
     async def find_cached_report(
         self,
@@ -620,6 +693,22 @@ class InMemoryDataStore:
         self._coach_messages.setdefault(chapter_id, []).append(msg)
         return msg
 
+    async def create_feedback(
+        self,
+        user: CurrentUser,
+        page: str,
+        message: str,
+    ) -> dict[str, Any]:
+        entry = {
+            "id": str(uuid.uuid4()),
+            "user_id": user.user_id,
+            "page": page,
+            "message": message,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        self._feedback.append(entry)
+        return entry
+
 
 class SupabaseDataStore:
     """Supabase PostgREST + Storage client.
@@ -741,27 +830,127 @@ class SupabaseDataStore:
                 params={"user_id": f"eq.{user.user_id}"},
                 json=updates,
             )
+            if res.status_code == 409 and "username" in updates:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="That username is already taken.",
+                )
             rows = self._check(res)
             return ProfileResponse.model_validate({**rows[0], "email": user.email})
 
-    async def delete_user_data(self, user: CurrentUser) -> None:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            # 1. Remove user's uploaded files from private storage.
-            list_res = await client.post(
+    async def is_username_available(self, username: str) -> bool:
+        clean = username.strip().lower()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/rpc/is_username_available",
+                headers={
+                    "apikey": self._anon_key,
+                    "Authorization": f"Bearer {self._anon_key}",
+                    "Content-Type": "application/json",
+                },
+                json={"p_username": clean},
+            )
+            result = self._check(res)
+            return bool(result)
+
+    async def resolve_login_email(self, username: str) -> str | None:
+        clean = username.strip().lower()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/rpc/resolve_login_email",
+                headers=self._service_headers(),
+                json={"p_username": clean},
+            )
+            if res.status_code >= 400:
+                return None
+            data = res.json()
+            return data if isinstance(data, str) and data.strip() else None
+
+    async def _list_storage_paths_recursive(
+        self,
+        client: httpx.AsyncClient,
+        user: CurrentUser,
+        prefix: str,
+    ) -> list[str]:
+        """Recursively collect all file object keys under a user's Storage prefix."""
+        found: list[str] = []
+        queue: list[str] = [prefix.rstrip("/")]
+        visited: set[str] = set()
+        while queue:
+            current = queue.pop(0)
+            if current in visited:
+                continue
+            visited.add(current)
+            res = await client.post(
                 f"{self._base}/storage/v1/object/list/{self._bucket}",
                 headers=self._user_headers(user),
-                json={"prefix": f"{user.user_id}/", "limit": 1000},
+                json={"prefix": f"{current}/", "limit": 1000},
             )
-            if list_res.status_code == 200:
-                entries = list_res.json()
-                prefixes = [f"{user.user_id}/{e['name']}" for e in entries if e.get("name")]
-                if prefixes:
-                    await client.request(
-                        "DELETE",
-                        f"{self._base}/storage/v1/object/{self._bucket}",
+            if res.status_code != 200:
+                continue
+            entries = res.json()
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                name = entry.get("name")
+                if not name:
+                    continue
+                full_path = f"{current}/{name}"
+                # Supabase Storage returns id=None for virtual folder entries.
+                if entry.get("id") is None:
+                    queue.append(full_path)
+                else:
+                    found.append(full_path)
+        return found
+
+    async def delete_user_data(self, user: CurrentUser) -> None:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            # 1. Collect all storage paths from chapter_versions and Storage tree
+            #    before cascading deletes remove the rows.
+            storage_paths: set[str] = set()
+            proj_res = await client.get(
+                f"{self._base}/rest/v1/projects",
+                headers=self._user_headers(user),
+                params={"user_id": f"eq.{user.user_id}", "select": "id"},
+            )
+            if proj_res.status_code == 200:
+                proj_ids = [r["id"] for r in proj_res.json() if r.get("id")]
+                if proj_ids:
+                    ch_res = await client.get(
+                        f"{self._base}/rest/v1/chapters",
                         headers=self._user_headers(user),
-                        json={"prefixes": prefixes},
+                        params={"project_id": f"in.({','.join(proj_ids)})", "select": "id"},
                     )
+                    if ch_res.status_code == 200:
+                        ch_ids = [r["id"] for r in ch_res.json() if r.get("id")]
+                        if ch_ids:
+                            ver_res = await client.get(
+                                f"{self._base}/rest/v1/chapter_versions",
+                                headers=self._user_headers(user),
+                                params={
+                                    "chapter_id": f"in.({','.join(ch_ids)})",
+                                    "select": "storage_path",
+                                },
+                            )
+                            if ver_res.status_code == 200:
+                                for row in ver_res.json():
+                                    if row.get("storage_path"):
+                                        storage_paths.add(row["storage_path"])
+
+            recursive_paths = await self._list_storage_paths_recursive(
+                client, user, user.user_id
+            )
+            storage_paths.update(recursive_paths)
+
+            all_paths = sorted(storage_paths)
+            for idx in range(0, len(all_paths), 100):
+                batch = all_paths[idx : idx + 100]
+                await client.request(
+                    "DELETE",
+                    f"{self._base}/storage/v1/object/{self._bucket}",
+                    headers=self._user_headers(user),
+                    json={"prefixes": batch},
+                )
             # 2. Delete projects (cascades to chapters and chapter_versions) and profile.
             await client.delete(
                 f"{self._base}/rest/v1/projects",
@@ -845,7 +1034,7 @@ class SupabaseDataStore:
     ) -> ProjectResponse:
         updates = {
             k: v.strip() if isinstance(v, str) else v
-            for k, v in data.model_dump(exclude_unset=True).items()
+            for k, v in data.model_dump(exclude_unset=True, mode="json").items()
         }
         async with httpx.AsyncClient(timeout=10.0) as client:
             res = await client.patch(
@@ -913,10 +1102,14 @@ class SupabaseDataStore:
         content: bytes,
         content_hash: str,
     ) -> ChapterVersionResponse:
-        await self.get_chapter(user, chapter_id)
+        chapter = await self.get_chapter(user, chapter_id)
         existing = await self.list_chapter_versions(user, chapter_id)
         next_no = max((v.version_no for v in existing), default=0) + 1
-        storage_path = f"{user.user_id}/{chapter_id}/{next_no}.{file_type}"
+        ts = int(datetime.now(UTC).timestamp())
+        storage_path = (
+            f"{user.user_id}/{chapter.project_id}/ch{chapter.number}/"
+            f"v{next_no}-{ts}-{uuid.uuid4().hex[:8]}.{file_type}"
+        )
         mime = (
             "application/pdf"
             if file_type == "pdf"
@@ -952,12 +1145,13 @@ class SupabaseDataStore:
             ver_rows = self._check(ver_res)
             version = ChapterVersionResponse.model_validate(ver_rows[0])
 
-            await client.patch(
+            patch_res = await client.patch(
                 f"{self._base}/rest/v1/chapters",
                 headers=self._user_headers(user),
                 params={"id": f"eq.{chapter_id}"},
                 json={"status": "uploaded", "current_version_id": version.id},
             )
+            self._check(patch_res)
             return version
 
     async def list_chapter_versions(
@@ -1023,6 +1217,28 @@ class SupabaseDataStore:
                     status_code=status.HTTP_404_NOT_FOUND, detail="Chapter not found."
                 )
             return ChapterResponse.model_validate(rows[0])
+
+    async def supersede_chapter_issues(self, user: CurrentUser, chapter_id: str) -> None:
+        versions = await self.list_chapter_versions(user, chapter_id)
+        if not versions:
+            return
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            for ver in versions:
+                rep_res = await client.get(
+                    f"{self._base}/rest/v1/vetting_reports",
+                    headers=self._user_headers(user),
+                    params={"chapter_version_id": f"eq.{ver.id}", "select": "id"},
+                )
+                if rep_res.status_code >= 400:
+                    continue
+                for row in rep_res.json():
+                    # Best-effort: succeeds once the superseded status migration is applied.
+                    await client.patch(
+                        f"{self._base}/rest/v1/issues",
+                        headers=self._user_headers(user),
+                        params={"report_id": f"eq.{row['id']}", "status": "eq.open"},
+                        json={"status": "superseded"},
+                    )
 
     async def _hydrate_report(
         self,
@@ -1332,6 +1548,26 @@ class SupabaseDataStore:
                 },
             )
             return CoachMessageResponse.model_validate(self._check(res)[0])
+
+    async def create_feedback(
+        self,
+        user: CurrentUser,
+        page: str,
+        message: str,
+    ) -> dict[str, Any]:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/feedback",
+                headers=self._user_headers(user, {"Prefer": "return=minimal"}),
+                json={
+                    "user_id": user.user_id,
+                    "page": page,
+                    "message": message,
+                },
+            )
+            if res.status_code >= 400:
+                self._check(res)
+            return {"status": "received"}
 
 
 _in_memory_store = InMemoryDataStore()

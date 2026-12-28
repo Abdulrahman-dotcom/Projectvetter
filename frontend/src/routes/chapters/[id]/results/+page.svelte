@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { trackEvent } from '$lib/analytics';
 	import { api, ApiError } from '$lib/api/client';
 	import type { Chapter, IssueSeverity, VettingReport } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
+	import ExportMenu, { type ExportOption } from '$lib/components/ExportMenu.svelte';
 	import FlowHeader from '$lib/components/FlowHeader.svelte';
 	import SeverityBadge from '$lib/components/SeverityBadge.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 
 	const chapterId = $derived(page.params.id ?? '');
 
@@ -44,6 +47,7 @@
 			try {
 				report = await api.getLatestReport(chapterId);
 				status = 'ready';
+				trackEvent('review_viewed', { chapter_number: ch.number });
 			} catch (err) {
 				if (err instanceof ApiError && err.status === 404) {
 					report = null;
@@ -87,6 +91,33 @@
 	);
 	const comparison = $derived(report?.comparison ?? null);
 
+	const chapterExportOptions = $derived.by<ExportOption[]>(() => {
+		if (!chapter) return [];
+		const user = auth.session?.username || 'student';
+		return [
+			{
+				id: 'chapter-pdf',
+				label: 'Download review report',
+				hint: 'PDF (.pdf)',
+				path: `/chapters/${chapter.id}/export/report.pdf`,
+				fallbackFilename: `ProjectVetter_${user}_Chapter${chapter.number}Review.pdf`
+			},
+			{
+				id: 'chapter-docx',
+				label: 'Download review report',
+				hint: 'Word (.docx)',
+				path: `/chapters/${chapter.id}/export/report.docx`,
+				fallbackFilename: `ProjectVetter_${user}_Chapter${chapter.number}Review.docx`
+			},
+			{
+				id: 'print',
+				label: 'Print report',
+				hint: 'Clean print layout',
+				action: 'print'
+			}
+		];
+	});
+
 	async function handleMarkReady(acknowledge: boolean) {
 		if (!chapter) return;
 		markingReady = true;
@@ -98,6 +129,7 @@
 			actionSuccess = chapter.marked_ready_manually
 				? 'Chapter marked ready. You can still upload an improved draft anytime.'
 				: 'Chapter marked ready.';
+			toast.show(actionSuccess);
 		} catch (err) {
 			actionError = err instanceof Error ? err.message : 'Could not update chapter status.';
 		} finally {
@@ -168,10 +200,15 @@
 				{/if}
 
 				<p class="summary">{report.summary}</p>
+				<p class="integrity-note">
+					Dr. AI reviews your work — it does not write it for you. Feedback is academic guidance,
+					not a grade or a guarantee of supervisor approval.
+				</p>
 
 				<div class="score-actions">
 					<a class="btn btn-primary" href={`/chapters/${chapter.id}/upload`}>Upload revised draft</a>
 					<a class="btn btn-secondary" href={`/coach?chapter=${chapter.id}`}>Ask Dr. AI</a>
+					<ExportMenu options={chapterExportOptions} label="Export" />
 					{#if chapter.status !== 'ready'}
 						{#if belowThreshold}
 							<button
@@ -418,6 +455,11 @@
 	.summary {
 		margin: 0;
 	}
+	.integrity-note {
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
 	.score-actions {
 		display: flex;
 		flex-direction: column;
@@ -505,6 +547,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+		animation: pv-fade-up var(--duration-base) var(--ease-out) both;
 	}
 	.issue-head {
 		display: flex;
@@ -564,6 +607,7 @@
 		display: block;
 		height: 100%;
 		background: var(--color-primary);
+		transition: width var(--duration-slow) var(--ease-out);
 	}
 	.rubric-comment {
 		margin: 0;

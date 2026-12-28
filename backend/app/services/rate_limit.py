@@ -30,3 +30,5 @@ class SlidingWindowRateLimiter:
 
 
 upload_rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
+coach_rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
+export_rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)

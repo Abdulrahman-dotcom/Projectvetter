@@ -8,11 +8,13 @@ def client() -> TestClient:
 
 
 def test_health_ok() -> None:
-    res = client().get("/api/v1/health")
-    assert res.status_code == 200
-    body = res.json()
-    assert body["status"] == "ok"
-    assert body["version"] == "0.1.0"
+    c = client()
+    for path in ("/health", "/api/v1/health"):
+        res = c.get(path)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "ok"
+        assert body["version"] == "0.1.0"
 
 
 def test_request_id_generated() -> None:

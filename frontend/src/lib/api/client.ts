@@ -6,6 +6,8 @@ import type {
 	CoachReply,
 	CoachThread,
 	CodeValidation,
+	CompilePreview,
+	CompileTemplateId,
 	ExportItem,
 	JobStatus,
 	PaymentVerifyResult,
@@ -13,6 +15,7 @@ import type {
 	Profile,
 	Project,
 	ProjectReadiness,
+	ProjectUpdatePayload,
 	PublicConfig,
 	UserEntitlements,
 	VettingReport
@@ -51,6 +54,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 	}
 
 	if (!res.ok) {
+		if (res.status === 401 && !path.startsWith('/auth/') && auth.session) {
+			void auth.handleSessionExpired();
+		}
 		let message = 'Something went wrong. Please try again.';
 		try {
 			const payload = (await res.json()) as { detail?: string | { message?: string } };
@@ -70,11 +76,48 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+	checkHealth: async (timeoutMs = 10000): Promise<{ status: string; environment: string; version: string }> => {
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), timeoutMs);
+		try {
+			const res = await fetch(`${API_BASE}/health`, {
+				method: 'GET',
+				signal: controller.signal
+			});
+			if (!res.ok) {
+				throw new ApiError(res.status, 'Server is still starting up.');
+			}
+			return (await res.json()) as { status: string; environment: string; version: string };
+		} catch (err) {
+			if (err instanceof ApiError) throw err;
+			throw new ApiError(0, 'Server is waking up or unreachable.');
+		} finally {
+			clearTimeout(timer);
+		}
+	},
+
 	getPublicConfig: () => request<PublicConfig>('/config/public'),
 
+	checkUsernameAvailable: (username: string) =>
+		request<{ available: boolean; valid: boolean }>(
+			`/auth/username-available?username=${encodeURIComponent(username)}`
+		),
+	signInWithIdentifier: (identifier: string, password: string) =>
+		request<{
+			access_token: string;
+			refresh_token: string;
+			user_id: string;
+			email: string;
+			username: string | null;
+		}>('/auth/signin', {
+			method: 'POST',
+			body: JSON.stringify({ identifier, password })
+		}),
+
 	getProfile: () => request<Profile>('/me'),
-	updateProfile: (data: Partial<Pick<Profile, 'full_name' | 'school' | 'department' | 'phone'>>) =>
-		request<Profile>('/me', { method: 'PATCH', body: JSON.stringify(data) }),
+	updateProfile: (
+		data: Partial<Pick<Profile, 'username' | 'full_name' | 'school' | 'department' | 'phone'>>
+	) => request<Profile>('/me', { method: 'PATCH', body: JSON.stringify(data) }),
 	exportMyData: () => request<Record<string, unknown>>('/me/export'),
 	deleteAccount: () => request<{ deleted: boolean; message: string }>('/me', { method: 'DELETE' }),
 
@@ -86,10 +129,8 @@ export const api = {
 		supervisor_name: string;
 		chapter_titles?: string[];
 	}) => request<Project>('/projects', { method: 'POST', body: JSON.stringify(data) }),
-	updateProject: (
-		projectId: string,
-		data: Partial<{ topic: string; school: string; department: string; supervisor_name: string }>
-	) => request<Project>(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(data) }),
+	updateProject: (projectId: string, data: ProjectUpdatePayload) =>
+		request<Project>(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(data) }),
 
 	getChapter: (chapterId: string) => request<Chapter>(`/chapters/${chapterId}`),
 	updateChapter: (chapterId: string, title: string) =>
@@ -149,13 +190,17 @@ export const api = {
 	uploadChapterVersion: (
 		chapterId: string,
 		file: File,
-		onProgress?: (percent: number) => void
+		onProgress?: (percent: number) => void,
+		idempotencyKey?: string
 	): Promise<ChapterVersion> =>
 		new Promise((resolve, reject) => {
 			const xhr = new XMLHttpRequest();
 			xhr.open('POST', `${API_BASE}/chapters/${chapterId}/versions`);
 			if (auth.session?.accessToken) {
 				xhr.setRequestHeader('Authorization', `Bearer ${auth.session.accessToken}`);
+			}
+			if (idempotencyKey) {
+				xhr.setRequestHeader('Idempotency-Key', idempotencyKey);
 			}
 			xhr.upload.onprogress = (ev) => {
 				if (ev.lengthComputable && onProgress) {
@@ -164,11 +209,19 @@ export const api = {
 			};
 			xhr.onload = () => {
 				try {
-					const data = JSON.parse(xhr.responseText);
+					const data = JSON.parse(xhr.responseText) as {
+						detail?: string | { message?: string };
+					};
 					if (xhr.status >= 200 && xhr.status < 300) {
-						resolve(data as ChapterVersion);
+						resolve(data as unknown as ChapterVersion);
 					} else {
-						reject(new ApiError(xhr.status, data.detail || 'Upload failed. Please try again.'));
+						const message =
+							typeof data.detail === 'string'
+								? data.detail
+								: data.detail && typeof data.detail.message === 'string'
+									? data.detail.message
+									: 'Upload failed. Please try again.';
+						reject(new ApiError(xhr.status, message));
 					}
 				} catch {
 					reject(new ApiError(xhr.status, 'Upload failed. Please try again.'));
@@ -180,5 +233,104 @@ export const api = {
 			const form = new FormData();
 			form.append('file', file);
 			xhr.send(form);
-		})
+		}),
+
+	downloadExport: async (path: string, fallbackFilename: string): Promise<string> => {
+		const headers = new Headers();
+		if (auth.session?.accessToken) {
+			headers.set('Authorization', `Bearer ${auth.session.accessToken}`);
+		}
+		let res: Response;
+		try {
+			res = await fetch(`${API_BASE}${path}`, { method: 'GET', headers });
+		} catch {
+			throw new ApiError(0, 'Could not reach the server. Please check your internet connection.');
+		}
+		if (!res.ok) {
+			let message = 'Could not generate that export. Please try again.';
+			try {
+				const payload = (await res.json()) as { detail?: string | { message?: string } };
+				if (typeof payload.detail === 'string') message = payload.detail;
+				else if (payload.detail?.message) message = payload.detail.message;
+			} catch {
+				// ignore non-JSON body
+			}
+			throw new ApiError(res.status, message);
+		}
+		const cd = res.headers.get('Content-Disposition') ?? '';
+		const match = cd.match(/filename="?([^";]+)"?/i);
+		const filename = match?.[1] ?? fallbackFilename;
+		const blob = await res.blob();
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = filename;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		URL.revokeObjectURL(url);
+		return filename;
+	},
+
+	submitFeedback(pagePath: string, message: string): Promise<{ received: boolean; detail: string }> {
+		return request('/feedback', {
+			method: 'POST',
+			body: JSON.stringify({ page: pagePath, message })
+		});
+	},
+
+	trySampleChapter(): Promise<{
+		project_id: string;
+		chapter_id: string;
+		version_id: string;
+		report_ready: boolean;
+	}> {
+		return request('/projects/sample', { method: 'POST' });
+	},
+
+	getCompilePreview(projectId: string): Promise<CompilePreview> {
+		return request(`/projects/${projectId}/compile/preview`);
+	},
+
+	async downloadCompiledProject(
+		projectId: string,
+		format: 'docx' | 'pdf',
+		templateId: CompileTemplateId,
+		fallbackFilename: string
+	): Promise<string> {
+		const token = auth.accessToken;
+		const headers = new Headers();
+		if (token) headers.set('Authorization', `Bearer ${token}`);
+		const res = await fetch(
+			`${API_BASE}/projects/${projectId}/compile/${format}?template=${encodeURIComponent(templateId)}`,
+			{
+				method: 'POST',
+				headers
+			}
+		);
+		if (!res.ok) {
+			let message = 'Could not compile your project right now. Please try again.';
+			try {
+				const payload = (await res.json()) as { detail?: string | { message?: string } };
+				if (typeof payload.detail === 'string') message = payload.detail;
+				else if (payload.detail?.message) message = payload.detail.message;
+			} catch {
+				// ignore non-JSON body
+			}
+			throw new ApiError(res.status, message);
+		}
+		const cd = res.headers.get('Content-Disposition') ?? '';
+		const match = cd.match(/filename="?([^";]+)"?/i);
+		const filename = match?.[1] ?? fallbackFilename;
+		const blob = await res.blob();
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = filename;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		URL.revokeObjectURL(url);
+		return filename;
+	}
 };

@@ -57,7 +57,9 @@
 			{disabled}
 			onclick={() => (visible = !visible)}
 		>
-			<Icon name={visible ? 'eye-off' : 'eye'} size={20} />
+			<span class={['pw-icon', { revealed: visible }]} aria-hidden="true">
+				<Icon name={visible ? 'eye-off' : 'eye'} size={20} />
+			</span>
 		</button>
 	</div>
 	{#if helperText}
@@ -96,14 +98,25 @@
 		background: transparent;
 		color: var(--color-text-muted);
 		cursor: pointer;
+		transition: color var(--duration-fast) var(--ease-out);
 	}
 	.pw-toggle:hover:not(:disabled) {
 		color: var(--color-text);
+	}
+	.pw-icon {
+		display: inline-flex;
+		transition:
+			transform var(--duration-fast) var(--ease-out),
+			opacity var(--duration-fast) var(--ease-out);
+	}
+	.pw-icon.revealed {
+		transform: scale(1.06);
 	}
 	.field-error {
 		margin: 0;
 		font-size: var(--text-xs);
 		font-weight: var(--weight-medium);
 		color: var(--color-danger-700);
+		animation: pv-fade-in var(--duration-fast) var(--ease-out) both;
 	}
 </style>

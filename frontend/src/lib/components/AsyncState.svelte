@@ -42,9 +42,12 @@
 </script>
 
 {#if status === 'loading'}
-	<div class="state" role="status" aria-live="polite" aria-busy="true">
+	<div class="state loading-state" role="status" aria-live="polite" aria-busy="true">
 		<div class="skeleton" aria-hidden="true">
-			<span></span><span></span><span class="short"></span>
+			<span class="sk-title"></span>
+			<span class="sk-card"></span>
+			<span class="sk-line"></span>
+			<span class="sk-line short"></span>
 		</div>
 		<span class="visually-hidden">Loading…</span>
 		{#if slow}
@@ -99,16 +102,30 @@
 		flex-direction: column;
 		gap: var(--space-3);
 		width: 100%;
-		max-width: 420px;
+		max-width: 560px;
 	}
 	.skeleton span {
-		height: 16px;
-		border-radius: var(--radius-sm);
+		display: block;
+		border-radius: var(--radius-md);
 		background: var(--color-surface-muted);
-		animation: pulse 1.4s ease-in-out infinite;
+		animation: pulse 1.2s ease-in-out infinite;
+	}
+	.skeleton .sk-title {
+		height: 24px;
+		width: 48%;
+		margin: 0 auto;
+	}
+	.skeleton .sk-card {
+		height: 112px;
+		width: 100%;
+		border-radius: var(--radius-lg);
+	}
+	.skeleton .sk-line {
+		height: 16px;
+		width: 100%;
 	}
 	.skeleton .short {
-		width: 60%;
+		width: 64%;
 	}
 	.hint {
 		font-size: var(--text-sm);

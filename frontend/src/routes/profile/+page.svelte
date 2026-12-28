@@ -5,9 +5,12 @@
 	import type { Profile, UserEntitlements } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	import { auth } from '$lib/stores/auth.svelte';
+	import { auth, validateUsername } from '$lib/stores/auth.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 
 	const NG_PHONE_RE = /^(?:\+?234|0)[789][01]\d{8}$/;
+
+	type UsernameStatus = 'idle' | 'checking' | 'available' | 'taken';
 
 	let status = $state<AsyncStatus>('loading');
 	let profile = $state<Profile | null>(null);
@@ -15,9 +18,15 @@
 	let errorMessage = $state('');
 
 	let fullName = $state('');
+	let usernameInput = $state('');
 	let school = $state('');
 	let department = $state('');
 	let phone = $state('');
+
+	let usernameError = $state('');
+	let usernameStatus = $state<UsernameStatus>('idle');
+	let usernameTimer: ReturnType<typeof setTimeout> | null = null;
+	let usernameSeq = 0;
 
 	let phoneError = $state('');
 	let saving = $state(false);
@@ -37,7 +46,11 @@
 	let modalEl: HTMLDivElement | undefined = $state();
 
 	const displayEmail = $derived(profile?.email ?? auth.session?.email ?? '');
+	const savedUsername = $derived(
+		(profile?.username ?? auth.session?.username ?? '').trim().toLowerCase()
+	);
 	const displayUsername = $derived.by(() => {
+		if (savedUsername) return savedUsername;
 		const email = displayEmail;
 		return email.includes('@') ? email.split('@')[0] : email;
 	});
@@ -52,6 +65,7 @@
 		if (!profile) return false;
 		return (
 			fullName.trim() !== (profile.full_name ?? '').trim() ||
+			usernameInput.trim().toLowerCase() !== savedUsername ||
 			school.trim() !== (profile.school ?? '').trim() ||
 			department.trim() !== (profile.department ?? '').trim() ||
 			phone.trim() !== (profile.phone ?? '').trim()
@@ -70,11 +84,9 @@
 	});
 
 	function showToast(message: string) {
-		toastMessage = message;
+		toast.show(message, 'success');
+		toastMessage = '';
 		if (toastTimer) clearTimeout(toastTimer);
-		toastTimer = setTimeout(() => {
-			toastMessage = '';
-		}, 4000);
 	}
 
 	async function load() {
@@ -95,6 +107,9 @@
 			profile = prof;
 			entitlements = ent;
 			fullName = prof.full_name ?? '';
+			usernameInput = (prof.username ?? auth.session?.username ?? '').trim().toLowerCase();
+			usernameError = '';
+			usernameStatus = 'idle';
 			school = prof.school ?? '';
 			department = prof.department ?? '';
 			phone = prof.phone ?? '';
@@ -112,6 +127,44 @@
 		}
 	});
 
+	function handleUsernameInput() {
+		saveError = '';
+		if (usernameTimer) {
+			clearTimeout(usernameTimer);
+			usernameTimer = null;
+		}
+		const check = validateUsername(usernameInput);
+		if (!check.valid) {
+			usernameError = check.error;
+			usernameStatus = 'idle';
+			return;
+		}
+		usernameError = '';
+		if (check.normalized === savedUsername) {
+			usernameStatus = 'idle';
+			return;
+		}
+		usernameStatus = 'checking';
+		const seq = ++usernameSeq;
+		const candidate = check.normalized;
+		usernameTimer = setTimeout(async () => {
+			try {
+				const res = await auth.checkUsernameAvailable(candidate);
+				if (seq !== usernameSeq) return;
+				if (res.available) {
+					usernameStatus = 'available';
+					usernameError = '';
+				} else {
+					usernameStatus = 'taken';
+					usernameError = 'That username is already taken.';
+				}
+			} catch {
+				if (seq !== usernameSeq) return;
+				usernameStatus = 'idle';
+			}
+		}, 350);
+	}
+
 	function validatePhone(raw: string): boolean {
 		const stripped = raw.replace(/[\s()-]+/g, '');
 		if (!stripped) return true;
@@ -122,19 +175,39 @@
 		event.preventDefault();
 		phoneError = '';
 		saveError = '';
+		usernameError = '';
+
+		const uCheck = validateUsername(usernameInput);
+		if (!uCheck.valid) {
+			usernameError = uCheck.error;
+			return;
+		}
+		if (usernameStatus === 'taken' && uCheck.normalized !== savedUsername) {
+			usernameError = 'That username is already taken.';
+			return;
+		}
 		if (!validatePhone(phone)) {
 			phoneError = 'Enter a valid Nigerian phone number (e.g. 08012345678 or +2348012345678).';
 			return;
 		}
 		saving = true;
 		try {
-			profile = await api.updateProfile({
+			const payload: Parameters<typeof api.updateProfile>[0] = {
 				full_name: fullName.trim(),
 				school: school.trim(),
 				department: department.trim(),
 				phone: phone.trim() || null
-			});
+			};
+			if (uCheck.normalized !== savedUsername) {
+				payload.username = uCheck.normalized;
+			}
+			profile = await api.updateProfile(payload);
 			fullName = profile.full_name ?? '';
+			usernameInput = (profile.username ?? uCheck.normalized).trim().toLowerCase();
+			usernameStatus = 'idle';
+			if (profile.username) {
+				auth.setUsername(profile.username);
+			}
 			school = profile.school ?? '';
 			department = profile.department ?? '';
 			phone = profile.phone ?? '';
@@ -151,6 +224,7 @@
 		try {
 			await navigator.clipboard.writeText(referralCode);
 			copied = true;
+			toast.show('Referral code copied to clipboard.');
 			setTimeout(() => (copied = false), 2500);
 		} catch {
 			showToast(`Referral code: ${referralCode}`);
@@ -302,7 +376,7 @@
 								<form onsubmit={handleSave} novalidate>
 									<div class="fields-grid">
 										<div class="field">
-											<label for="full-name">Full name</label>
+											<label for="full-name">What should we call you? (optional)</label>
 											<input
 												id="full-name"
 												type="text"
@@ -310,17 +384,41 @@
 												autocomplete="name"
 												placeholder="e.g. Ada Okafor"
 											/>
+											<p class="field-hint">Used for your personal greeting on the Home screen</p>
 										</div>
 
 										<div class="field">
-											<label for="username-ro">Username</label>
+											<label for="profile-username">Username</label>
 											<input
-												id="username-ro"
+												id="profile-username"
 												type="text"
-												value={displayUsername}
-												readonly
-												class="readonly-input"
+												bind:value={usernameInput}
+												oninput={handleUsernameInput}
+												autocomplete="username"
+												autocapitalize="none"
+												spellcheck="false"
+												placeholder="e.g. ada_unilag"
+												aria-invalid={usernameError ? 'true' : undefined}
+												aria-describedby={usernameError ? 'profile-username-error' : 'profile-username-hint'}
+												class={{ 'has-error': Boolean(usernameError) }}
 											/>
+											{#if usernameError}
+												<p id="profile-username-error" class="field-error" role="alert">
+													{usernameError}
+												</p>
+											{:else if usernameStatus === 'checking'}
+												<p id="profile-username-hint" class="field-hint" role="status">
+													Checking availability…
+												</p>
+											{:else if usernameStatus === 'available'}
+												<p id="profile-username-hint" class="field-ok" role="status">
+													Username is available
+												</p>
+											{:else}
+												<p id="profile-username-hint" class="field-hint">
+													3–20 lowercase letters, numbers, or underscores
+												</p>
+											{/if}
 										</div>
 
 										<div class="field">
@@ -376,7 +474,7 @@
 										<button
 											type="submit"
 											class="btn btn-primary"
-											disabled={!isDirty || saving}
+											disabled={!isDirty || saving || usernameStatus === 'checking' || Boolean(usernameError)}
 										>
 											{saving ? 'Saving…' : 'Save changes'}
 										</button>
@@ -484,8 +582,8 @@
 									</div>
 									<div class="assurance-item">
 										<span class="assurance-icon"><Icon name="shield" size={18} /></span>
-										<strong>Never used to train AI</strong>
-										<p>Your academic work is never used for model training.</p>
+										<strong>Originals untouched</strong>
+										<p>Dr. AI reviews your chapters without altering your uploaded files.</p>
 									</div>
 									<div class="assurance-item">
 										<span class="assurance-icon"><Icon name="sliders" size={18} /></span>
@@ -498,7 +596,7 @@
 									<p class="banner banner-error" role="alert">{exportError}</p>
 								{/if}
 
-								<div>
+								<div class="privacy-actions">
 									<button
 										type="button"
 										class="btn btn-secondary"
@@ -508,6 +606,9 @@
 										<Icon name="download" size={16} />
 										<span>{exporting ? 'Preparing export…' : 'Export my data'}</span>
 									</button>
+									<span class="legal-links">
+										<a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a>
+									</span>
 								</div>
 							</div>
 						</div>
@@ -743,11 +844,23 @@
 	.has-error {
 		border-color: var(--color-danger-700);
 	}
+	.field-hint {
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.field-ok {
+		margin: 0;
+		font-size: var(--text-xs);
+		font-weight: var(--weight-medium);
+		color: var(--color-success-700);
+	}
 	.field-error {
 		margin: 0;
 		font-size: var(--text-xs);
 		font-weight: var(--weight-medium);
 		color: var(--color-danger-700);
+		animation: pv-fade-in var(--duration-fast) var(--ease-out) both;
 	}
 	.form-footer {
 		display: flex;
@@ -863,6 +976,16 @@
 	}
 	.assurance-item p {
 		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.privacy-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-4);
+	}
+	.legal-links {
 		font-size: var(--text-xs);
 		color: var(--color-text-muted);
 	}

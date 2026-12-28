@@ -5,13 +5,20 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.chapters import reset_upload_idempotency_cache
+from app.api.compile import reset_compile_cache
+from app.api.exports import reset_export_artifact_cache
 from app.api.submit import reset_exports_store
 from app.config import get_settings
 from app.db.repository import reset_in_memory_store
 from app.jobs.queue import reset_in_memory_queue
 from app.main import create_app
 from app.services.billing_store import reset_billing_store
-from app.services.rate_limit import upload_rate_limiter
+from app.services.rate_limit import (
+    coach_rate_limiter,
+    export_rate_limiter,
+    upload_rate_limiter,
+)
 
 TEST_SECRET = "test-only-hs256-secret-with-32-bytes-minimum"  # noqa: S105
 
@@ -27,7 +34,12 @@ def _test_env(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_in_memory_queue()
     reset_billing_store()
     reset_exports_store()
+    reset_export_artifact_cache()
+    reset_compile_cache()
+    reset_upload_idempotency_cache()
     upload_rate_limiter.reset()
+    coach_rate_limiter.reset()
+    export_rate_limiter.reset()
 
 
 @pytest.fixture
