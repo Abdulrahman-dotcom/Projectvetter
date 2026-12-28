@@ -100,15 +100,22 @@
 		flex-shrink: 0;
 		display: grid;
 		place-items: center;
-		width: 32px;
-		height: 32px;
+		width: 44px;
+		height: 44px;
+		margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
 		border: none;
 		border-radius: var(--radius-sm);
 		background: transparent;
 		color: var(--color-primary);
 		cursor: pointer;
+		transition: background-color var(--duration-fast) var(--ease-out);
 	}
 	.dismiss-btn:hover {
 		background: var(--color-primary-100);
+	}
+	@media print {
+		.launch-banner {
+			display: none !important;
+		}
 	}
 </style>

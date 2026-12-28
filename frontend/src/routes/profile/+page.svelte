@@ -582,8 +582,8 @@
 									</div>
 									<div class="assurance-item">
 										<span class="assurance-icon"><Icon name="shield" size={18} /></span>
-										<strong>Never used to train AI</strong>
-										<p>Your academic work is never used for model training.</p>
+										<strong>Originals untouched</strong>
+										<p>Dr. AI reviews your chapters without altering your uploaded files.</p>
 									</div>
 									<div class="assurance-item">
 										<span class="assurance-icon"><Icon name="sliders" size={18} /></span>
@@ -596,7 +596,7 @@
 									<p class="banner banner-error" role="alert">{exportError}</p>
 								{/if}
 
-								<div>
+								<div class="privacy-actions">
 									<button
 										type="button"
 										class="btn btn-secondary"
@@ -606,6 +606,9 @@
 										<Icon name="download" size={16} />
 										<span>{exporting ? 'Preparing export…' : 'Export my data'}</span>
 									</button>
+									<span class="legal-links">
+										<a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a>
+									</span>
 								</div>
 							</div>
 						</div>
@@ -973,6 +976,16 @@
 	}
 	.assurance-item p {
 		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.privacy-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-4);
+	}
+	.legal-links {
 		font-size: var(--text-xs);
 		color: var(--color-text-muted);
 	}
