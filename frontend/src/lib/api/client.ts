@@ -189,13 +189,17 @@ export const api = {
 	uploadChapterVersion: (
 		chapterId: string,
 		file: File,
-		onProgress?: (percent: number) => void
+		onProgress?: (percent: number) => void,
+		idempotencyKey?: string
 	): Promise<ChapterVersion> =>
 		new Promise((resolve, reject) => {
 			const xhr = new XMLHttpRequest();
 			xhr.open('POST', `${API_BASE}/chapters/${chapterId}/versions`);
 			if (auth.session?.accessToken) {
 				xhr.setRequestHeader('Authorization', `Bearer ${auth.session.accessToken}`);
+			}
+			if (idempotencyKey) {
+				xhr.setRequestHeader('Idempotency-Key', idempotencyKey);
 			}
 			xhr.upload.onprogress = (ev) => {
 				if (ev.lengthComputable && onProgress) {

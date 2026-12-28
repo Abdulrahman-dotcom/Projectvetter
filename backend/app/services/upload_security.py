@@ -23,7 +23,29 @@ PDF_MAGIC = b"%PDF-"
 ZIP_MAGIC = b"PK\x03\x04"
 MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MB zip-bomb ceiling
 MAX_DOCX_ENTRIES = 1000
+MAX_CHAPTER_WORDS = 25_000
+MAX_CHAPTER_PAGES = 80
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+def enforce_document_limits(*, word_count: int, page_count: int | None) -> None:
+    if page_count is not None and page_count > MAX_CHAPTER_PAGES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"This file has {page_count} pages, which exceeds the {MAX_CHAPTER_PAGES}-page "
+                "limit per chapter. Please upload one chapter at a time or trim long appendices."
+            ),
+        )
+    if word_count > MAX_CHAPTER_WORDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"This chapter has {word_count:,} words, which exceeds the "
+                f"{MAX_CHAPTER_WORDS:,}-word limit per chapter. "
+                "Please upload one chapter at a time."
+            ),
+        )
 
 
 @dataclass(frozen=True)
@@ -129,6 +151,14 @@ def validate_chapter_upload(
         file_type: FileType = "docx"
     elif lower.endswith(".pdf"):
         file_type = "pdf"
+    elif lower.endswith(".doc"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Older .doc files are not supported. "
+                "Please save your file as Word (.docx) or PDF (.pdf) and try again."
+            ),
+        )
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

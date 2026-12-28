@@ -21,11 +21,19 @@
 
 	let dragActive = $state(false);
 	let selectedFile = $state<File | null>(null);
+	let uploadAttemptKey = $state('');
 	let uploadError = $state('');
 	let uploadSuccess = $state('');
 	let uploading = $state(false);
 	let vetting = $state(false);
 	let progress = $state(0);
+
+	function newAttemptKey(): string {
+		if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+			return crypto.randomUUID();
+		}
+		return `up-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+	}
 
 	async function load() {
 		if (!auth.ready || !chapterId) return;
@@ -54,6 +62,14 @@
 	$effect(() => {
 		if (auth.ready && chapterId) {
 			void auth.session;
+			// Clear any stale upload/error/progress state when switching chapters.
+			selectedFile = null;
+			uploadAttemptKey = '';
+			uploadError = '';
+			uploadSuccess = '';
+			progress = 0;
+			uploading = false;
+			vetting = false;
 			void load();
 		}
 	});
@@ -63,9 +79,17 @@
 		uploadSuccess = '';
 		if (!file) {
 			selectedFile = null;
+			uploadAttemptKey = '';
 			return;
 		}
 		const lower = file.name.toLowerCase();
+		if (lower.endsWith('.doc') || file.type === 'application/msword') {
+			uploadError =
+				'Older .doc files are not supported. Please save your file as Word (.docx) or PDF (.pdf) and try again.';
+			selectedFile = null;
+			uploadAttemptKey = '';
+			return;
+		}
 		const isPdf = lower.endsWith('.pdf') || file.type === 'application/pdf';
 		const isDocx =
 			lower.endsWith('.docx') ||
@@ -73,19 +97,23 @@
 		if (!isDocx && !isPdf) {
 			uploadError = 'Please choose a Word (.docx) or PDF (.pdf) file.';
 			selectedFile = null;
+			uploadAttemptKey = '';
 			return;
 		}
 		if (file.size === 0) {
 			uploadError = 'That file is empty. Please check the file and try again.';
 			selectedFile = null;
+			uploadAttemptKey = '';
 			return;
 		}
 		if (file.size > maxUploadMb * 1024 * 1024) {
 			uploadError = `This file is larger than the ${maxUploadMb} MB limit.`;
 			selectedFile = null;
+			uploadAttemptKey = '';
 			return;
 		}
 		selectedFile = file;
+		uploadAttemptKey = newAttemptKey();
 	}
 
 	function handleFileInput(event: Event) {
@@ -149,12 +177,19 @@
 		uploadError = '';
 		uploadSuccess = '';
 		try {
-			const created = await api.uploadChapterVersion(chapter.id, selectedFile, (pct) => {
-				progress = pct;
-			});
-			versions = [created, ...versions];
+			const attemptKey = uploadAttemptKey || newAttemptKey();
+			const created = await api.uploadChapterVersion(
+				chapter.id,
+				selectedFile,
+				(pct) => {
+					progress = pct;
+				},
+				attemptKey
+			);
+			versions = [created, ...versions.filter((v) => v.id !== created.id)];
 			chapter = { ...chapter, status: created.job_id ? 'vetting' : 'uploaded', current_version_id: created.id };
 			selectedFile = null;
+			uploadAttemptKey = '';
 			uploading = false;
 			if (created.job_id) {
 				toast.show(`Version ${created.version_no} uploaded — Dr. AI is reviewing it.`);

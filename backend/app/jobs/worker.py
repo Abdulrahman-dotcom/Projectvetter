@@ -65,6 +65,7 @@ async def run_vet_chapter_job(
                 if previous_report is not None
                 else None
             )
+            await store.supersede_chapter_issues(user, chapter_id)
             report = await store.clone_cached_report(
                 user=user,
                 chapter_id=chapter_id,
@@ -90,6 +91,7 @@ async def run_vet_chapter_job(
             if previous_report is not None
             else None
         )
+        await store.supersede_chapter_issues(user, chapter_id)
         report = await store.save_vetting_report(
             user=user,
             chapter_id=chapter_id,

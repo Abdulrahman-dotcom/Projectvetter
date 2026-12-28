@@ -98,6 +98,8 @@ class DataStore(Protocol):
         self, user: CurrentUser, chapter_id: str, new_status: ChapterStatus
     ) -> ChapterResponse: ...
 
+    async def supersede_chapter_issues(self, user: CurrentUser, chapter_id: str) -> None: ...
+
     async def find_cached_report(
         self,
         *,
@@ -452,6 +454,17 @@ class InMemoryDataStore:
         updated = chapter.model_copy(update={"status": new_status, "updated_at": datetime.now(UTC)})
         self._chapters[chapter_id] = updated
         return updated
+
+    async def supersede_chapter_issues(self, user: CurrentUser, chapter_id: str) -> None:
+        self._require_chapter(user, chapter_id)
+        for rid, rep in list(self._reports.items()):
+            if rep.chapter_id != chapter_id:
+                continue
+            updated_issues = [
+                i.model_copy(update={"status": "superseded"}) if i.status == "open" else i
+                for i in rep.issues
+            ]
+            self._reports[rid] = rep.model_copy(update={"issues": updated_issues})
 
     async def find_cached_report(
         self,
@@ -998,10 +1011,14 @@ class SupabaseDataStore:
         content: bytes,
         content_hash: str,
     ) -> ChapterVersionResponse:
-        await self.get_chapter(user, chapter_id)
+        chapter = await self.get_chapter(user, chapter_id)
         existing = await self.list_chapter_versions(user, chapter_id)
         next_no = max((v.version_no for v in existing), default=0) + 1
-        storage_path = f"{user.user_id}/{chapter_id}/{next_no}-{uuid.uuid4().hex[:8]}.{file_type}"
+        ts = int(datetime.now(UTC).timestamp())
+        storage_path = (
+            f"{user.user_id}/{chapter.project_id}/ch{chapter.number}/"
+            f"v{next_no}-{ts}-{uuid.uuid4().hex[:8]}.{file_type}"
+        )
         mime = (
             "application/pdf"
             if file_type == "pdf"
@@ -1109,6 +1126,28 @@ class SupabaseDataStore:
                     status_code=status.HTTP_404_NOT_FOUND, detail="Chapter not found."
                 )
             return ChapterResponse.model_validate(rows[0])
+
+    async def supersede_chapter_issues(self, user: CurrentUser, chapter_id: str) -> None:
+        versions = await self.list_chapter_versions(user, chapter_id)
+        if not versions:
+            return
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            for ver in versions:
+                rep_res = await client.get(
+                    f"{self._base}/rest/v1/vetting_reports",
+                    headers=self._user_headers(user),
+                    params={"chapter_version_id": f"eq.{ver.id}", "select": "id"},
+                )
+                if rep_res.status_code >= 400:
+                    continue
+                for row in rep_res.json():
+                    # Best-effort: succeeds once the superseded status migration is applied.
+                    await client.patch(
+                        f"{self._base}/rest/v1/issues",
+                        headers=self._user_headers(user),
+                        params={"report_id": f"eq.{row['id']}", "status": "eq.open"},
+                        json={"status": "superseded"},
+                    )
 
     async def _hydrate_report(
         self,
