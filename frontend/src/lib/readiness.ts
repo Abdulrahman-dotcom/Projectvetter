@@ -93,17 +93,17 @@ export function computeReadiness(
 	const noteWord = openNotesCount === 1 ? 'note' : 'notes';
 
 	let pillLabel = `${readyCount} of ${totalChapters} chapters ready · ${readinessPct}%`;
-	let pillCompactLabel = `${readyCount}/${totalChapters} ready · ${readinessPct}%`;
+	let pillCompactLabel = `${readyCount}/${totalChapters}`;
 	let homeSubtitle = "Let's set up your project";
 
 	if (hasProject) {
 		if (isDefenseReady) {
 			pillLabel = 'Defense ready · 100%';
-			pillCompactLabel = 'Defense ready';
+			pillCompactLabel = `${readyCount}/${totalChapters}`;
 			homeSubtitle = "You're ready for your defense";
 		} else if (allChaptersApproved && openNotesCount > 0) {
 			pillLabel = `Almost there: ${openNotesCount} open ${noteWord}`;
-			pillCompactLabel = `${openNotesCount} open ${noteWord}`;
+			pillCompactLabel = `${readyCount}/${totalChapters}`;
 			homeSubtitle = `Almost there: ${openNotesCount} open ${noteWord}`;
 		} else if (nextChapter) {
 			const chNotes =

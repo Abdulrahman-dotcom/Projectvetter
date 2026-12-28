@@ -3,6 +3,7 @@
  * Contrast checked against WCAG AA (4.5:1 for body text, 3:1 for large text/UI).
  */
 :root {
+	color-scheme: light;
 	/* Royal-blue primary scale */
 	--color-primary-50: #eff4ff;
 	--color-primary-100: #dbe7fe;

@@ -66,7 +66,10 @@
 		{/snippet}
 
 		{#if project}
-			<p class="subtitle">{project.topic}</p>
+			<div class="chapters-header-row">
+				<p class="subtitle">{project.topic}</p>
+				<a class="btn btn-secondary compile-link" href="/compile">Download full project</a>
+			</div>
 			<ol class="chapter-list">
 				{#each project.chapters as chapter (chapter.id)}
 					<li class="card chapter-card">
@@ -95,9 +98,20 @@
 {/if}
 
 <style>
+	.chapters-header-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		margin-bottom: var(--space-5);
+	}
 	.subtitle {
 		color: var(--color-text-muted);
-		margin-bottom: var(--space-5);
+		margin: 0;
+	}
+	.compile-link {
+		flex-shrink: 0;
 	}
 	.chapter-list {
 		list-style: none;

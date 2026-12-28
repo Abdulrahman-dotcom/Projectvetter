@@ -385,6 +385,10 @@
 										<Icon name="download" size={16} />
 										<span>{downloadingPack ? 'Building defense pack…' : 'Build my defense pack'}</span>
 									</button>
+									<a class="btn btn-defense-secondary" href="/compile">
+										<Icon name="download" size={16} />
+										<span>Download full project</span>
+									</a>
 									<button
 										type="button"
 										class="btn btn-defense-secondary"
@@ -418,6 +422,10 @@
 									</a>
 									<a class="btn btn-secondary" href="/defense-prep">
 										<span>Open Defense Prep</span>
+									</a>
+									<a class="btn btn-secondary" href="/compile">
+										<Icon name="download" size={16} />
+										<span>Download full project</span>
 									</a>
 								</div>
 							</section>
@@ -466,6 +474,10 @@
 											<span>Upload Chapter {nextChapter.number} (.docx / .pdf)</span>
 										</a>
 									{/if}
+									<a class="btn btn-secondary" href="/compile">
+										<Icon name="download" size={16} />
+										<span>Download full project</span>
+									</a>
 								</div>
 								<p class="hero-footnote">
 									Recommended ready score: 75% · Stored privately under your account
@@ -883,16 +895,23 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
 		gap: var(--space-4);
 	}
 	.chapters-grid li {
 		display: flex;
+		width: 100%;
+		max-width: 100%;
 		min-width: 0;
 	}
 	.chapter-tile {
 		flex: 1;
+		width: 100%;
+		max-width: 100%;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
@@ -937,13 +956,15 @@
 		font-weight: var(--weight-semibold);
 		line-height: 1.35;
 		white-space: normal;
-		overflow-wrap: break-word;
+		overflow-wrap: anywhere;
+		word-break: break-word;
 		display: -webkit-box;
 		line-clamp: 2;
 		-webkit-line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 		text-overflow: clip;
+		max-width: 100%;
 	}
 	.tile-progress {
 		margin-top: auto;

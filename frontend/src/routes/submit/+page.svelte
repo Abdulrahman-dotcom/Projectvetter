@@ -229,11 +229,22 @@
 						{readiness.ready_score_threshold}%) with zero open review notes.
 					</p>
 					{#if readiness.next_unfinished_chapter}
-						<a
-							class="btn btn-primary"
-							href={chapterHref(readiness.next_unfinished_chapter)}
-						>
-							Continue Chapter {readiness.next_unfinished_chapter.number}: {readiness.next_unfinished_chapter.title}
+						<div class="in-progress-actions">
+							<a
+								class="btn btn-primary"
+								href={chapterHref(readiness.next_unfinished_chapter)}
+							>
+								Continue Chapter {readiness.next_unfinished_chapter.number}: {readiness.next_unfinished_chapter.title}
+							</a>
+							<a class="btn btn-secondary" href="/compile">
+								<Icon name="download" size={16} />
+								<span>Download full project</span>
+							</a>
+						</div>
+					{:else}
+						<a class="btn btn-secondary" href="/compile">
+							<Icon name="download" size={16} />
+							<span>Download full project</span>
 						</a>
 					{/if}
 				</section>
@@ -263,6 +274,10 @@
 							<Icon name="download" size={16} />
 							<span>{downloadingPack ? 'Building defense pack…' : 'Build my defense pack'}</span>
 						</button>
+						<a class="btn btn-defense-secondary" href="/compile">
+							<Icon name="download" size={16} />
+							<span>Download full project</span>
+						</a>
 						<button
 							type="button"
 							class="btn btn-defense-secondary"
@@ -534,5 +549,10 @@
 		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--color-text-muted);
+	}
+	.in-progress-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-3);
 	}
 </style>

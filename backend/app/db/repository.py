@@ -374,7 +374,7 @@ class InMemoryDataStore:
         project = self._require_project(user, project_id)
         updates = {
             k: v.strip() if isinstance(v, str) else v
-            for k, v in data.model_dump(exclude_unset=True).items()
+            for k, v in data.model_dump(exclude_unset=True, mode="json").items()
         }
         updates["updated_at"] = datetime.now(UTC)
         updated = project.model_copy(update=updates)
@@ -1034,7 +1034,7 @@ class SupabaseDataStore:
     ) -> ProjectResponse:
         updates = {
             k: v.strip() if isinstance(v, str) else v
-            for k, v in data.model_dump(exclude_unset=True).items()
+            for k, v in data.model_dump(exclude_unset=True, mode="json").items()
         }
         async with httpx.AsyncClient(timeout=10.0) as client:
             res = await client.patch(

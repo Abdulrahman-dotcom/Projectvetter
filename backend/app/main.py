@@ -11,6 +11,7 @@ from app.api import (
     billing,
     chapters,
     coach,
+    compile,
     config,
     exports,
     feedback,
@@ -72,6 +73,7 @@ def create_app() -> FastAPI:
     app.include_router(billing.router, prefix=API_PREFIX)
     app.include_router(submit.router, prefix=API_PREFIX)
     app.include_router(exports.router, prefix=API_PREFIX)
+    app.include_router(compile.router, prefix=API_PREFIX)
     app.include_router(feedback.router, prefix=API_PREFIX)
 
     @app.exception_handler(Exception)

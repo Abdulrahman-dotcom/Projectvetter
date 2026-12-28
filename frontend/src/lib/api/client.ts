@@ -6,6 +6,8 @@ import type {
 	CoachReply,
 	CoachThread,
 	CodeValidation,
+	CompilePreview,
+	CompileTemplateId,
 	ExportItem,
 	JobStatus,
 	PaymentVerifyResult,
@@ -13,6 +15,7 @@ import type {
 	Profile,
 	Project,
 	ProjectReadiness,
+	ProjectUpdatePayload,
 	PublicConfig,
 	UserEntitlements,
 	VettingReport
@@ -126,10 +129,8 @@ export const api = {
 		supervisor_name: string;
 		chapter_titles?: string[];
 	}) => request<Project>('/projects', { method: 'POST', body: JSON.stringify(data) }),
-	updateProject: (
-		projectId: string,
-		data: Partial<{ topic: string; school: string; department: string; supervisor_name: string }>
-	) => request<Project>(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(data) }),
+	updateProject: (projectId: string, data: ProjectUpdatePayload) =>
+		request<Project>(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify(data) }),
 
 	getChapter: (chapterId: string) => request<Chapter>(`/chapters/${chapterId}`),
 	updateChapter: (chapterId: string, title: string) =>
@@ -285,5 +286,51 @@ export const api = {
 		report_ready: boolean;
 	}> {
 		return request('/projects/sample', { method: 'POST' });
+	},
+
+	getCompilePreview(projectId: string): Promise<CompilePreview> {
+		return request(`/projects/${projectId}/compile/preview`);
+	},
+
+	async downloadCompiledProject(
+		projectId: string,
+		format: 'docx' | 'pdf',
+		templateId: CompileTemplateId,
+		fallbackFilename: string
+	): Promise<string> {
+		const token = auth.accessToken;
+		const headers = new Headers();
+		if (token) headers.set('Authorization', `Bearer ${token}`);
+		const res = await fetch(
+			`${API_BASE}/projects/${projectId}/compile/${format}?template=${encodeURIComponent(templateId)}`,
+			{
+				method: 'POST',
+				headers
+			}
+		);
+		if (!res.ok) {
+			let message = 'Could not compile your project right now. Please try again.';
+			try {
+				const payload = (await res.json()) as { detail?: string | { message?: string } };
+				if (typeof payload.detail === 'string') message = payload.detail;
+				else if (payload.detail?.message) message = payload.detail.message;
+			} catch {
+				// ignore non-JSON body
+			}
+			throw new ApiError(res.status, message);
+		}
+		const cd = res.headers.get('Content-Disposition') ?? '';
+		const match = cd.match(/filename="?([^";]+)"?/i);
+		const filename = match?.[1] ?? fallbackFilename;
+		const blob = await res.blob();
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = filename;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		URL.revokeObjectURL(url);
+		return filename;
 	}
 };

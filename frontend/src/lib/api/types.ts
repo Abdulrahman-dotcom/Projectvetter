@@ -238,6 +238,13 @@ export interface JobStatus {
 	updated_at: string;
 }
 
+export interface SignatoryItem {
+	name: string;
+	role: string;
+}
+
+export type CompileTemplateId = 'academic_1_5' | 'academic_2_0';
+
 export interface Project {
 	id: string;
 	user_id: string;
@@ -245,8 +252,71 @@ export interface Project {
 	school: string;
 	department: string;
 	supervisor_name: string;
+	student_full_name?: string;
+	matric_number?: string;
+	faculty?: string;
+	degree?: string;
+	submission_month?: string;
+	submission_year?: string;
+	dedication?: string;
+	acknowledgements?: string;
+	abstract?: string;
+	signatories?: SignatoryItem[];
+	compile_template?: CompileTemplateId;
 	status: 'active' | 'completed' | 'archived';
 	chapters: Chapter[];
 	created_at: string | null;
 	updated_at: string | null;
+}
+
+export interface ProjectUpdatePayload {
+	topic?: string;
+	school?: string;
+	department?: string;
+	supervisor_name?: string;
+	student_full_name?: string;
+	matric_number?: string;
+	faculty?: string;
+	degree?: string;
+	submission_month?: string;
+	submission_year?: string;
+	dedication?: string;
+	acknowledgements?: string;
+	abstract?: string;
+	signatories?: SignatoryItem[];
+	compile_template?: CompileTemplateId;
+}
+
+export interface CompileSectionInfo {
+	key: string;
+	label: string;
+	included: boolean;
+	optional: boolean;
+	missing_hint: string;
+}
+
+export interface CompileTemplateInfo {
+	id: CompileTemplateId;
+	label: string;
+	description: string;
+	line_spacing: number;
+	note: string;
+}
+
+export interface CompilePreview {
+	project_id: string;
+	has_all_five_chapters: boolean;
+	missing_chapters: number[];
+	can_compile_docx: boolean;
+	docx_disabled_reason: string;
+	can_compile_pdf: boolean;
+	pdf_disabled_reason: string;
+	pdf_engine: 'libreoffice' | 'pypdf_reportlab';
+	is_draft: boolean;
+	open_notes_count: number;
+	estimated_pages: number;
+	sections: CompileSectionInfo[];
+	warnings: string[];
+	templates: CompileTemplateInfo[];
+	project: Project;
 }

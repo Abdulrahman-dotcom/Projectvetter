@@ -16,6 +16,7 @@ dependencies = [
     "PyYAML>=6.0",
     "reportlab>=4.2",
     "python-pptx>=1.0",
+    "pypdf>=5.0",
 ]
 
 [project.optional-dependencies]
@@ -51,5 +52,5 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["docx.*", "pdfplumber.*", "reportlab.*", "pptx.*"]
+module = ["docx.*", "pdfplumber.*", "reportlab.*", "pptx.*", "pypdf.*"]
 ignore_missing_imports = true

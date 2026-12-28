@@ -117,10 +117,13 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-3);
+		gap: var(--space-2);
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
 		height: var(--topbar-height);
 		flex-shrink: 0;
-		padding: 0 var(--space-4);
+		padding: 0 var(--space-3);
 		background: var(--color-surface);
 		border: 0;
 		border-bottom: 1px solid var(--color-border);
@@ -129,11 +132,24 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
+		min-width: 0;
+		flex-shrink: 1;
 		color: var(--color-text);
 		text-decoration: none;
-		font-size: var(--text-base);
+		font-size: var(--text-sm);
 		font-weight: var(--weight-semibold);
 		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	@media (min-width: 380px) {
+		.topbar {
+			gap: var(--space-3);
+			padding: 0 var(--space-4);
+		}
+		.brand-link {
+			font-size: var(--text-base);
+		}
 	}
 	.brand-icon {
 		display: grid;
@@ -146,14 +162,17 @@
 	.progress-pill {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
-		padding: 6px 12px;
+		align-items: center;
+		gap: 3px;
+		padding: 5px 10px;
 		border-radius: var(--radius-full);
 		background: var(--color-surface-muted);
 		border: 1px solid var(--color-border);
 		text-decoration: none;
 		color: var(--color-text);
-		min-width: 0;
+		min-width: 52px;
+		max-width: 100%;
+		flex-shrink: 0;
 	}
 	.progress-pill:hover {
 		border-color: var(--color-primary-200);
@@ -167,7 +186,7 @@
 	.pill-full {
 		display: none;
 	}
-	@media (min-width: 480px) {
+	@media (min-width: 560px) {
 		.pill-full {
 			display: inline;
 		}
