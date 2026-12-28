@@ -283,6 +283,9 @@
 						{#if !preview.can_compile_docx && preview.docx_disabled_reason}
 							<p class="disabled-note">{preview.docx_disabled_reason}</p>
 						{/if}
+						{#if !preview.can_compile_pdf && preview.pdf_disabled_reason && preview.pdf_disabled_reason !== preview.docx_disabled_reason}
+							<p class="disabled-note">{preview.pdf_disabled_reason}</p>
+						{/if}
 						<p class="guideline-note">
 							Your chapter wording is preserved word-for-word. Check your department's guideline
 							before final binding.

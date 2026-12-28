@@ -148,11 +148,19 @@ def test_compile_five_docx_preserves_word_for_word_tables_images_equations_and_o
     pdata = prev.json()
     assert pdata["has_all_five_chapters"] is True
     assert pdata["can_compile_docx"] is True
-    assert pdata["can_compile_pdf"] is True
+    assert pdata["can_compile_pdf"] is False
+    assert pdata["pdf_disabled_reason"] == (
+        "PDF export is coming soon. Download the Word version for now."
+    )
     sec_map = {s["key"]: s["included"] for s in pdata["sections"]}
     assert sec_map["abstract"] is True
     assert sec_map["dedication"] is False
     assert sec_map["acknowledgements"] is False
+
+    # PDF endpoint returns 501 honestly when LibreOffice is absent on the host.
+    pdf_blocked = client.post(f"/api/v1/projects/{proj_id}/compile/pdf", headers=headers_a)
+    assert pdf_blocked.status_code == 501
+    assert "PDF export is coming soon" in pdf_blocked.json()["detail"]
 
     # Compile Word (.docx) — verify MISS then HIT cache.
     res1 = client.post(f"/api/v1/projects/{proj_id}/compile/docx", headers=headers_a)
@@ -209,26 +217,16 @@ def test_compile_five_docx_preserves_word_for_word_tables_images_equations_and_o
         assert r_anon.status_code == 401
 
 
-def test_compile_mixed_docx_and_pdf_disables_word_and_merges_pdf() -> None:
+def test_compile_all_pdf_chapters_disables_word_and_merges_pdf() -> None:
     client = TestClient(app)
-    headers = make_auth_headers("compile-mixed-1", "mixed@unilag.edu.ng")
-    docx_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    headers = make_auth_headers("compile-pdf-1", "pdfonly@unilag.edu.ng")
 
-    long_body = [f"Paragraph {i} describing detailed engineering evaluation." for i in range(1, 26)]
     files = [
-        ("ch1.docx", _make_chapter_docx(long_body), docx_mime),
-        (
-            "ch2.pdf",
-            _make_chapter_pdf("Chapter 2 Literature Review content in PDF format."),
-            "application/pdf",
-        ),
-        ("ch3.docx", _make_chapter_docx(["Chapter 3 methodology exact text."]), docx_mime),
-        (
-            "ch4.pdf",
-            _make_chapter_pdf("Chapter 4 Results PDF content reporting 94 percent."),
-            "application/pdf",
-        ),
-        ("ch5.docx", _make_chapter_docx(["Chapter 5 conclusion exact text."]), docx_mime),
+        ("ch1.pdf", _make_chapter_pdf("Chapter 1 Introduction exact PDF text."), "application/pdf"),
+        ("ch2.pdf", _make_chapter_pdf("Chapter 2 Literature Review PDF text."), "application/pdf"),
+        ("ch3.pdf", _make_chapter_pdf("Chapter 3 Methodology exact PDF text."), "application/pdf"),
+        ("ch4.pdf", _make_chapter_pdf("Chapter 4 Results 94 percent."), "application/pdf"),
+        ("ch5.pdf", _make_chapter_pdf("Chapter 5 Conclusion exact PDF text."), "application/pdf"),
     ]
     proj = _create_project_and_upload_five(client, headers, files)
     proj_id = str(proj["id"])
@@ -243,13 +241,13 @@ def test_compile_mixed_docx_and_pdf_disables_word_and_merges_pdf() -> None:
     assert word_res.status_code == 400
     assert "Some chapters were uploaded as PDF" in word_res.json()["detail"]
 
-    # PDF endpoint merges front matter + all 5 chapters and stamps page numbers.
+    # PDF endpoint merges front matter + all 5 chapter PDFs and stamps page numbers.
     pdf_res = client.post(f"/api/v1/projects/{proj_id}/compile/pdf", headers=headers)
     assert pdf_res.status_code == 200
     assert pdf_res.headers["content-type"] == "application/pdf"
     reader = PdfReader(io.BytesIO(pdf_res.content))
-    # Front matter (Title, Declaration, Certification, TOC = 4 pages) + at least 5 chapter pages.
+    # Front matter (Title, Declaration, Certification, TOC = 4 pages) + 5 chapter pages = 9 pages.
     assert len(reader.pages) >= 9
     all_pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages)
     assert "DECLARATION" in all_pdf_text
-    assert "Chapter 3 methodology exact text." in all_pdf_text
+    assert "Chapter 3 Methodology exact PDF text." in all_pdf_text

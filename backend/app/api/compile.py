@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import math
+import os
+import shutil
+import tempfile
 import time
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -31,25 +36,46 @@ _PDF_ONLY_WORD_MSG = (
     "Some chapters were uploaded as PDF, so only a PDF can be compiled. "
     "Upload Word versions to get an editable file."
 )
+_PDF_COMING_SOON_MSG = "PDF export is coming soon. Download the Word version for now."
 _MAX_TOTAL_COMPILE_BYTES = 40 * 1024 * 1024  # 40 MB combined cap
 
-# Private in-memory fingerprint cache (owner-only; auto-expires after 30 minutes).
+# Private temp-file cache on disk (0 MB resident RAM for 512 MB containers;
+# owner-only keyed by user_id; auto-expires after 30 minutes; capped at 8 entries / 64 MB disk).
 _CACHE_TTL_SECONDS = 1800
-_MAX_CACHE_ENTRIES = 20
-_compile_cache: dict[tuple[str, str, str, str], tuple[float, bytes]] = {}
+_MAX_CACHE_ENTRIES = 8
+_MAX_CACHE_TOTAL_BYTES = 64 * 1024 * 1024
+_CACHE_DIR = Path(tempfile.mkdtemp(prefix="pv-compile-cache-"))
+try:
+    os.chmod(_CACHE_DIR, 0o700)
+except OSError:
+    pass
+atexit.register(lambda: shutil.rmtree(_CACHE_DIR, ignore_errors=True))
+
+# Key: (user_id, project_id, kind, fp) -> (expires_at, file_path, size_bytes)
+_compile_cache: dict[tuple[str, str, str, str], tuple[float, Path, int]] = {}
 
 
 def reset_compile_cache() -> None:
+    for _, path, _ in list(_compile_cache.values()):
+        path.unlink(missing_ok=True)
     _compile_cache.clear()
 
 
 def _prune_compile_cache(now: float) -> None:
-    expired = [k for k, (exp, _) in _compile_cache.items() if exp <= now]
+    expired = [k for k, (exp, _, _) in _compile_cache.items() if exp <= now]
     for k in expired:
-        _compile_cache.pop(k, None)
-    while len(_compile_cache) > _MAX_CACHE_ENTRIES:
-        oldest = min(_compile_cache.items(), key=lambda item: item[1][0])[0]
-        _compile_cache.pop(oldest, None)
+        _, path, _ = _compile_cache.pop(k)
+        path.unlink(missing_ok=True)
+
+    def _total_bytes() -> int:
+        return sum(sz for _, _, sz in _compile_cache.values())
+
+    while len(_compile_cache) > _MAX_CACHE_ENTRIES or _total_bytes() > _MAX_CACHE_TOTAL_BYTES:
+        if not _compile_cache:
+            break
+        oldest_key = min(_compile_cache.items(), key=lambda item: item[1][0])[0]
+        _, path, _ = _compile_cache.pop(oldest_key)
+        path.unlink(missing_ok=True)
 
 
 def _get_cached_compile(cache_key: tuple[str, str, str, str]) -> bytes | None:
@@ -58,17 +84,25 @@ def _get_cached_compile(cache_key: tuple[str, str, str, str]) -> bytes | None:
     entry = _compile_cache.get(cache_key)
     if entry is None:
         return None
-    exp, payload = entry
-    if exp <= now:
+    exp, path, _ = entry
+    if exp <= now or not path.exists():
         _compile_cache.pop(cache_key, None)
+        path.unlink(missing_ok=True)
         return None
-    return payload
+    return path.read_bytes()
 
 
 def _set_cached_compile(cache_key: tuple[str, str, str, str], payload: bytes) -> None:
+    if len(payload) > _MAX_CACHE_TOTAL_BYTES:
+        return
     now = time.monotonic()
     _prune_compile_cache(now)
-    _compile_cache[cache_key] = (now + _CACHE_TTL_SECONDS, payload)
+    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256("|".join(cache_key).encode("utf-8")).hexdigest()[:32]
+    path = _CACHE_DIR / f"{digest}.{cache_key[2]}"
+    path.write_bytes(payload)
+    _compile_cache[cache_key] = (now + _CACHE_TTL_SECONDS, path, len(payload))
+    _prune_compile_cache(now)
 
 
 class CompileSectionInfo(BaseModel):
@@ -194,6 +228,8 @@ async def preview_compile(
     )
     has_all_five = len(missing) == 0 and len(inputs) == 5
     has_pdf_chapter = any(c.file_type == "pdf" for c in inputs)
+    has_docx_chapter = any(c.file_type == "docx" for c in inputs)
+    has_libreoffice = libreoffice_available()
     is_draft = open_notes > 0
 
     warnings: list[str] = []
@@ -218,8 +254,16 @@ async def preview_compile(
     elif has_pdf_chapter:
         docx_reason = _PDF_ONLY_WORD_MSG
 
-    can_pdf = has_all_five
-    pdf_reason = "" if has_all_five else "Upload all 5 chapters before compiling."
+    # Only allow PDF when LibreOffice is installed on the host OR all 5 chapters are already PDF.
+    # Otherwise disable PDF so students never get a PDF missing tables, images, or equations.
+    pdf_blocked_no_lo = has_all_five and has_docx_chapter and not has_libreoffice
+    can_pdf = has_all_five and not pdf_blocked_no_lo
+    pdf_reason = ""
+    if not has_all_five:
+        pdf_reason = "Upload all 5 chapters before compiling."
+    elif pdf_blocked_no_lo:
+        pdf_reason = _PDF_COMING_SOON_MSG
+        warnings.append(_PDF_COMING_SOON_MSG)
 
     sections = [
         CompileSectionInfo(key="title_page", label="Title Page", included=True),
@@ -356,6 +400,11 @@ async def compile_pdf_endpoint(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Upload all 5 chapters before compiling your full project.",
+        )
+    if any(c.file_type == "docx" for c in inputs) and not libreoffice_available():
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=_PDF_COMING_SOON_MSG,
         )
 
     tpl = get_compile_template(template or project.compile_template)
