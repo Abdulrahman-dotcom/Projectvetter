@@ -72,9 +72,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
 	getPublicConfig: () => request<PublicConfig>('/config/public'),
 
+	checkUsernameAvailable: (username: string) =>
+		request<{ available: boolean; valid: boolean }>(
+			`/auth/username-available?username=${encodeURIComponent(username)}`
+		),
+	signInWithIdentifier: (identifier: string, password: string) =>
+		request<{
+			access_token: string;
+			refresh_token: string;
+			user_id: string;
+			email: string;
+			username: string | null;
+		}>('/auth/signin', {
+			method: 'POST',
+			body: JSON.stringify({ identifier, password })
+		}),
+
 	getProfile: () => request<Profile>('/me'),
-	updateProfile: (data: Partial<Pick<Profile, 'full_name' | 'school' | 'department' | 'phone'>>) =>
-		request<Profile>('/me', { method: 'PATCH', body: JSON.stringify(data) }),
+	updateProfile: (
+		data: Partial<Pick<Profile, 'username' | 'full_name' | 'school' | 'department' | 'phone'>>
+	) => request<Profile>('/me', { method: 'PATCH', body: JSON.stringify(data) }),
 	exportMyData: () => request<Record<string, unknown>>('/me/export'),
 	deleteAccount: () => request<{ deleted: boolean; message: string }>('/me', { method: 'DELETE' }),
 
@@ -164,11 +181,19 @@ export const api = {
 			};
 			xhr.onload = () => {
 				try {
-					const data = JSON.parse(xhr.responseText);
+					const data = JSON.parse(xhr.responseText) as {
+						detail?: string | { message?: string };
+					};
 					if (xhr.status >= 200 && xhr.status < 300) {
-						resolve(data as ChapterVersion);
+						resolve(data as unknown as ChapterVersion);
 					} else {
-						reject(new ApiError(xhr.status, data.detail || 'Upload failed. Please try again.'));
+						const message =
+							typeof data.detail === 'string'
+								? data.detail
+								: data.detail && typeof data.detail.message === 'string'
+									? data.detail.message
+									: 'Upload failed. Please try again.';
+						reject(new ApiError(xhr.status, message));
 					}
 				} catch {
 					reject(new ApiError(xhr.status, 'Upload failed. Please try again.'));

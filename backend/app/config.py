@@ -55,7 +55,7 @@ class Settings(BaseSettings):
 
     @property
     def supabase_configured(self) -> bool:
-        return bool(self.supabase_url and self.supabase_anon_key)
+        return bool(self.supabase_url.strip() and self.supabase_anon_key.strip())
 
 
 @lru_cache

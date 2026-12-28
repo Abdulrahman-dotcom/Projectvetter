@@ -1,7 +1,18 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import billing, chapters, coach, config, health, profile, projects, reports, submit
+from app.api import (
+    auth,
+    billing,
+    chapters,
+    coach,
+    config,
+    health,
+    profile,
+    projects,
+    reports,
+    submit,
+)
 from app.config import get_settings
 from app.logging import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 
@@ -28,6 +39,7 @@ def create_app() -> FastAPI:
         expose_headers=[REQUEST_ID_HEADER],
     )
     app.include_router(health.router, prefix=API_PREFIX)
+    app.include_router(auth.router, prefix=API_PREFIX)
     app.include_router(config.router, prefix=API_PREFIX)
     app.include_router(profile.router, prefix=API_PREFIX)
     app.include_router(projects.router, prefix=API_PREFIX)

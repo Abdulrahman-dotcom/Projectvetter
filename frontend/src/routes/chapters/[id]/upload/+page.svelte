@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '$lib/api/client';
+	import { api, ApiError } from '$lib/api/client';
 	import type { Chapter, ChapterVersion } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import FormShell from '$lib/components/FormShell.svelte';
@@ -64,7 +64,11 @@
 			return;
 		}
 		const lower = file.name.toLowerCase();
-		if (!lower.endsWith('.docx') && !lower.endsWith('.pdf')) {
+		const isPdf = lower.endsWith('.pdf') || file.type === 'application/pdf';
+		const isDocx =
+			lower.endsWith('.docx') ||
+			file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+		if (!isDocx && !isPdf) {
 			uploadError = 'Please choose a Word (.docx) or PDF (.pdf) file.';
 			selectedFile = null;
 			return;
@@ -85,28 +89,50 @@
 	function handleFileInput(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		pickFile(input.files?.[0] ?? null);
+		// Reset input value so selecting a new or same-named file always triggers onchange.
+		input.value = '';
 	}
 
 	function handleDrop(event: DragEvent) {
 		event.preventDefault();
 		dragActive = false;
+		if (uploading || vetting) return;
 		pickFile(event.dataTransfer?.files?.[0] ?? null);
 	}
 
-	async function pollJob(jobId: string, targetChapterId: string) {
+	async function pollJob(jobId: string, targetChapterId: string, versionId: string) {
 		vetting = true;
 		for (let attempt = 0; attempt < 40; attempt += 1) {
-			const job = await api.getJobStatus(jobId);
-			if (job.status === 'completed') {
-				vetting = false;
-				await goto(`/chapters/${targetChapterId}/results`);
-				return;
-			}
-			if (job.status === 'failed') {
-				vetting = false;
-				uploadError =
-					job.last_error || 'Dr. AI could not finish reviewing this file. Please try uploading again.';
-				return;
+			try {
+				const job = await api.getJobStatus(jobId);
+				if (job.status === 'completed') {
+					vetting = false;
+					await goto(`/chapters/${targetChapterId}/results`);
+					return;
+				}
+				if (job.status === 'failed') {
+					vetting = false;
+					uploadError =
+						job.last_error || 'Dr. AI could not finish reviewing this file. Please try uploading again.';
+					return;
+				}
+			} catch (err) {
+				// On serverless deployments, job polling may hit a different instance where the
+				// in-memory job isn't present; fall back to checking the persisted version report.
+				if (err instanceof ApiError && err.status === 404) {
+					try {
+						await api.getVersionReport(versionId);
+						vetting = false;
+						await goto(`/chapters/${targetChapterId}/results`);
+						return;
+					} catch (reportErr) {
+						if (!(reportErr instanceof ApiError && reportErr.status === 404)) {
+							throw reportErr;
+						}
+					}
+				} else {
+					throw err;
+				}
 			}
 			await new Promise((r) => setTimeout(r, 1000));
 		}
@@ -115,7 +141,7 @@
 	}
 
 	async function handleUpload() {
-		if (!selectedFile || !chapter) return;
+		if (!selectedFile || !chapter || uploading || vetting) return;
 		uploading = true;
 		progress = 0;
 		uploadError = '';
@@ -129,7 +155,7 @@
 			selectedFile = null;
 			uploading = false;
 			if (created.job_id) {
-				await pollJob(created.job_id, chapter.id);
+				await pollJob(created.job_id, chapter.id, created.id);
 			} else {
 				uploadSuccess = `Version ${created.version_no} uploaded safely.`;
 			}
@@ -190,11 +216,12 @@
 					<p class="drop-title">Drop your .docx or .pdf chapter here</p>
 					<p class="drop-hint">Up to {maxUploadMb} MB. Your original file is kept private and never altered.</p>
 					<label class="btn btn-secondary file-label">
-						<span>Choose file</span>
+						<span>{versions.length > 0 ? 'Choose new file' : 'Choose file'}</span>
 						<input
 							type="file"
 							accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 							onchange={handleFileInput}
+							disabled={uploading || vetting}
 							class="visually-hidden"
 						/>
 					</label>
@@ -206,14 +233,27 @@
 							<strong>{selectedFile.name}</strong>
 							<span class="size">{formatBytes(selectedFile.size)}</span>
 						</div>
-						<button
-							type="button"
-							class="btn btn-primary"
-							disabled={uploading}
-							onclick={handleUpload}
-						>
-							{uploading ? `Uploading ${progress}%…` : 'Upload chapter'}
-						</button>
+						<div class="selected-actions">
+							<button
+								type="button"
+								class="btn btn-secondary"
+								disabled={uploading || vetting}
+								onclick={() => {
+									selectedFile = null;
+									uploadError = '';
+								}}
+							>
+								Remove
+							</button>
+							<button
+								type="button"
+								class="btn btn-primary"
+								disabled={uploading || vetting}
+								onclick={handleUpload}
+							>
+								{uploading ? `Uploading ${progress}%…` : 'Upload chapter'}
+							</button>
+						</div>
 					</div>
 				{/if}
 
@@ -311,6 +351,12 @@
 		padding: var(--space-3) var(--space-4);
 		border-radius: var(--radius-md);
 		background: var(--color-surface-muted);
+	}
+	.selected-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
 	}
 	.size {
 		display: block;

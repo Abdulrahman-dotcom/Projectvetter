@@ -16,6 +16,11 @@ def test_accepts_valid_docx_and_pdf() -> None:
     pdf = validate_chapter_upload("Chapter 1.PDF", make_valid_pdf(), max_upload_mb=10)
     assert pdf.file_type == "pdf"
 
+    bom_pdf = validate_chapter_upload(
+        "Chapter 1 BOM.pdf", b"\xef\xbb\xbf" + make_valid_pdf(), max_upload_mb=10
+    )
+    assert bom_pdf.file_type == "pdf"
+
 
 @pytest.mark.parametrize("name", ["ch1.doc", "ch1.docm", "ch1.txt", "evil.exe", "noext"])
 def test_rejects_disallowed_extensions(name: str) -> None:

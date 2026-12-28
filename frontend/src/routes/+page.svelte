@@ -27,16 +27,19 @@
 		return 'Good evening';
 	}
 
-	const firstName = $derived.by(() => {
+	const greetingName = $derived.by(() => {
 		const full = profile?.full_name?.trim();
-		if (!full) return '';
-		const first = full.split(/\s+/)[0] ?? '';
-		if (!first || first.toLowerCase() === 'admin') return '';
-		return first;
+		if (full) {
+			const first = full.split(/\s+/)[0] ?? '';
+			if (first && first.toLowerCase() !== 'admin') return first;
+		}
+		const uname = (profile?.username ?? auth.session?.username ?? '').trim();
+		if (uname && uname.toLowerCase() !== 'admin') return uname;
+		return '';
 	});
 
 	const greetingHeading = $derived(
-		firstName ? `${timeGreeting()}, ${firstName} ✨` : `${timeGreeting()} ✨`
+		greetingName ? `${timeGreeting()}, ${greetingName} ✨` : `${timeGreeting()} ✨`
 	);
 
 	const readyCount = $derived(
@@ -293,7 +296,7 @@
 										</a>
 										<a class="btn btn-secondary" href={`/chapters/${nextChapter.id}/upload`}>
 											<Icon name="paperclip" size={16} />
-											<span>Upload New Draft (.docx)</span>
+											<span>Upload New Draft (.docx / .pdf)</span>
 										</a>
 									{:else}
 										<a class="btn btn-primary" href={`/chapters/${nextChapter.id}/upload`}>

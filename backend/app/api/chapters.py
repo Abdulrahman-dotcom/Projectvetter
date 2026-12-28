@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, UploadFile, status
 
 from app.auth.jwt import CurrentUser, get_current_user
 from app.db.repository import DataStore, get_data_store
@@ -49,7 +49,6 @@ async def list_chapter_versions(
 )
 async def upload_chapter(
     chapter_id: str,
-    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),  # noqa: B008
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
@@ -82,8 +81,9 @@ async def upload_chapter(
         payload={"chapter_id": chapter_id, "version_id": version.id},
         idempotency_key=f"vet:{version.id}",
     )
-    background_tasks.add_task(
-        run_vet_chapter_job,
+    # Run vetting inside the request so serverless runtimes (e.g. Vercel) never drop
+    # background work or lose in-memory job status across instances.
+    await run_vet_chapter_job(
         job_id=job.id,
         user=user,
         chapter_id=chapter_id,

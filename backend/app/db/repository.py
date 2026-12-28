@@ -8,6 +8,7 @@ Every user-scoped method takes `CurrentUser` and enforces strict ownership:
 """
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -52,6 +53,10 @@ class DataStore(Protocol):
     async def get_profile(self, user: CurrentUser) -> ProfileResponse: ...
 
     async def update_profile(self, user: CurrentUser, data: ProfileUpdate) -> ProfileResponse: ...
+
+    async def is_username_available(self, username: str) -> bool: ...
+
+    async def resolve_login_email(self, username: str) -> str | None: ...
 
     async def delete_user_data(self, user: CurrentUser) -> None: ...
 
@@ -196,12 +201,33 @@ class InMemoryDataStore:
             default_chapter_titles=defaults,
         )
 
+    def _default_username_for(self, user: CurrentUser) -> str:
+        raw = (user.email or "").split("@")[0].lower()
+        clean = re.sub(r"[^a-z0-9_]+", "_", raw).strip("_")[:20]
+        if len(clean) < 3:
+            clean = f"user_{re.sub(r'[^a-z0-9]+', '', user.user_id.lower())[:8]}"
+        if len(clean) < 3:
+            clean = f"user_{uuid.uuid4().hex[:6]}"
+        candidate = clean
+        suffix = 2
+        taken = {
+            p.username.lower()
+            for uid, p in self._profiles.items()
+            if uid != user.user_id and p.username
+        }
+        while candidate.lower() in taken:
+            tail = f"_{suffix}"
+            candidate = f"{clean[: 20 - len(tail)]}{tail}"
+            suffix += 1
+        return candidate
+
     async def get_profile(self, user: CurrentUser) -> ProfileResponse:
         profile = self._profiles.get(user.user_id)
         if profile is None:
             profile = ProfileResponse(
                 user_id=user.user_id,
                 email=user.email,
+                username=self._default_username_for(user),
                 is_founding_student=True,
                 referral_code=uuid.uuid4().hex[:8].upper(),
                 created_at=datetime.now(UTC),
@@ -212,9 +238,35 @@ class InMemoryDataStore:
     async def update_profile(self, user: CurrentUser, data: ProfileUpdate) -> ProfileResponse:
         profile = await self.get_profile(user)
         updates = data.model_dump(exclude_unset=True)
+        new_username = updates.get("username")
+        if isinstance(new_username, str):
+            lower_target = new_username.lower()
+            for uid, other in self._profiles.items():
+                if (
+                    uid != user.user_id
+                    and other.username
+                    and other.username.lower() == lower_target
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="That username is already taken.",
+                    )
         updated = profile.model_copy(update=updates)
         self._profiles[user.user_id] = updated
         return updated
+
+    async def is_username_available(self, username: str) -> bool:
+        clean = username.strip().lower()
+        return not any(
+            p.username and p.username.lower() == clean for p in self._profiles.values()
+        )
+
+    async def resolve_login_email(self, username: str) -> str | None:
+        clean = username.strip().lower()
+        for p in self._profiles.values():
+            if p.username and p.username.lower() == clean:
+                return p.email
+        return None
 
     async def delete_user_data(self, user: CurrentUser) -> None:
         self._profiles.pop(user.user_id, None)
@@ -741,8 +793,41 @@ class SupabaseDataStore:
                 params={"user_id": f"eq.{user.user_id}"},
                 json=updates,
             )
+            if res.status_code == 409 and "username" in updates:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="That username is already taken.",
+                )
             rows = self._check(res)
             return ProfileResponse.model_validate({**rows[0], "email": user.email})
+
+    async def is_username_available(self, username: str) -> bool:
+        clean = username.strip().lower()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/rpc/is_username_available",
+                headers={
+                    "apikey": self._anon_key,
+                    "Authorization": f"Bearer {self._anon_key}",
+                    "Content-Type": "application/json",
+                },
+                json={"p_username": clean},
+            )
+            result = self._check(res)
+            return bool(result)
+
+    async def resolve_login_email(self, username: str) -> str | None:
+        clean = username.strip().lower()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/rpc/resolve_login_email",
+                headers=self._service_headers(),
+                json={"p_username": clean},
+            )
+            if res.status_code >= 400:
+                return None
+            data = res.json()
+            return data if isinstance(data, str) and data.strip() else None
 
     async def delete_user_data(self, user: CurrentUser) -> None:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -916,7 +1001,7 @@ class SupabaseDataStore:
         await self.get_chapter(user, chapter_id)
         existing = await self.list_chapter_versions(user, chapter_id)
         next_no = max((v.version_no for v in existing), default=0) + 1
-        storage_path = f"{user.user_id}/{chapter_id}/{next_no}.{file_type}"
+        storage_path = f"{user.user_id}/{chapter_id}/{next_no}-{uuid.uuid4().hex[:8]}.{file_type}"
         mime = (
             "application/pdf"
             if file_type == "pdf"
@@ -952,12 +1037,13 @@ class SupabaseDataStore:
             ver_rows = self._check(ver_res)
             version = ChapterVersionResponse.model_validate(ver_rows[0])
 
-            await client.patch(
+            patch_res = await client.patch(
                 f"{self._base}/rest/v1/chapters",
                 headers=self._user_headers(user),
                 params={"id": f"eq.{chapter_id}"},
                 json={"status": "uploaded", "current_version_id": version.id},
             )
+            self._check(patch_res)
             return version
 
     async def list_chapter_versions(

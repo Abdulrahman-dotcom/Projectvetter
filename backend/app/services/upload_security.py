@@ -45,13 +45,23 @@ def sanitise_filename(raw_name: str | None) -> str:
 
 
 def _validate_pdf(content: bytes) -> None:
-    if not content.startswith(PDF_MAGIC):
+    if PDF_MAGIC not in content[:1024]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This file doesn't look like a valid PDF. Please export it again and retry.",
         )
     # Reject password-protected PDFs early so we don't store unreadable files.
+    # Some valid PDFs carry an /Encrypt dict with an empty user password (owner-only
+    # permissions); only reject if pdfplumber cannot open the file without a password.
     if b"/Encrypt" in content:
+        import pdfplumber
+
+        try:
+            with pdfplumber.open(io.BytesIO(content)) as pdf:
+                if len(pdf.pages) > 0:
+                    return
+        except Exception:  # noqa: S110
+            pass
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(

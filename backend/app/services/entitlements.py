@@ -80,7 +80,7 @@ def can_user_do(
                     message=(
                         f"You've reached today's fair-use cap of {cap} reviews for this chapter. "
                         "Your daily allowance resets at midnight UTC — take time to refine your "
-                        "draft in Word and come back then."
+                        "draft and come back then."
                     ),
                     limit=cap,
                     used=used,

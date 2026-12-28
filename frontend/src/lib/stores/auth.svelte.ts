@@ -1,8 +1,11 @@
+import { api } from '$lib/api/client';
 import { getSupabaseClient, isSupabaseConfigured } from '$lib/supabase';
 
 const DEMO_STORAGE_KEY = 'pv_demo_session';
-const USERNAME_DOMAIN = 'projectvetter.local';
-const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+const DEMO_USERS_KEY = 'pv_demo_users';
+
+export const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface AuthSession {
 	accessToken: string;
@@ -12,18 +15,76 @@ export interface AuthSession {
 	isAdmin?: boolean;
 }
 
-function toAuthEmail(identifier: string): { authEmail: string; username: string } {
-	const clean = identifier.trim().toLowerCase();
-	if (!clean) {
-		throw new Error('Please enter your username.');
+interface DemoUserRecord {
+	userId: string;
+	username: string;
+	email: string;
+	password: string;
+}
+
+export function validateUsername(raw: string): {
+	valid: boolean;
+	normalized: string;
+	error: string;
+} {
+	const normalized = raw.trim().toLowerCase();
+	if (!normalized) {
+		return { valid: false, normalized, error: 'Please choose a username.' };
 	}
-	if (clean.includes('@')) {
-		return { authEmail: clean, username: clean.split('@')[0] || clean };
+	if (normalized.includes('@')) {
+		return { valid: false, normalized, error: 'Username cannot look like an email address.' };
 	}
-	if (!USERNAME_RE.test(clean)) {
-		throw new Error('Username must be 3–32 characters (letters, numbers, ".", "_", or "-").');
+	if (!USERNAME_RE.test(normalized)) {
+		return {
+			valid: false,
+			normalized,
+			error: 'Use 3–20 lowercase letters, numbers, or underscores only.'
+		};
 	}
-	return { authEmail: `${clean}@${USERNAME_DOMAIN}`, username: clean };
+	return { valid: true, normalized, error: '' };
+}
+
+export function validateEmail(raw: string): { valid: boolean; normalized: string; error: string } {
+	const normalized = raw.trim().toLowerCase();
+	if (!normalized) {
+		return { valid: false, normalized, error: 'Please enter your email address.' };
+	}
+	if (!EMAIL_RE.test(normalized)) {
+		return { valid: false, normalized, error: 'Please enter a valid email address.' };
+	}
+	return { valid: true, normalized, error: '' };
+}
+
+function readDemoUsers(): DemoUserRecord[] {
+	if (typeof window === 'undefined') return [];
+	try {
+		const raw = window.localStorage.getItem(DEMO_USERS_KEY);
+		if (raw) {
+			return JSON.parse(raw) as DemoUserRecord[];
+		}
+	} catch {
+		// ignore
+	}
+	// Seed one backfilled demo user for local preview testing.
+	const seeded: DemoUserRecord[] = [
+		{
+			userId: 'local-backfilled-ada',
+			username: 'ada_unilag',
+			email: 'ada@unilag.edu.ng',
+			password: 'Password123!'
+		}
+	];
+	writeDemoUsers(seeded);
+	return seeded;
+}
+
+function writeDemoUsers(users: DemoUserRecord[]): void {
+	if (typeof window === 'undefined') return;
+	try {
+		window.localStorage.setItem(DEMO_USERS_KEY, JSON.stringify(users));
+	} catch {
+		// ignore
+	}
 }
 
 function readDemoSession(): AuthSession | null {
@@ -57,8 +118,8 @@ function mapSupabaseSession(next: {
 	const email = next.user.email ?? '';
 	const metaUsername =
 		typeof next.user.user_metadata?.username === 'string' && next.user.user_metadata.username.trim()
-			? next.user.user_metadata.username.trim()
-			: email.split('@')[0] || '';
+			? next.user.user_metadata.username.trim().toLowerCase()
+			: email.split('@')[0]?.toLowerCase() || '';
 	const isAdmin = next.user.app_metadata?.role === 'admin' || metaUsername === 'admin';
 	return {
 		accessToken: next.access_token,
@@ -95,69 +156,166 @@ class AuthStore {
 		this.ready = true;
 	}
 
-	async signInWithPassword(identifier: string, password: string): Promise<void> {
-		const { authEmail, username } = toAuthEmail(identifier);
-		if (password.length < 6) {
-			throw new Error('Password must be at least 6 characters.');
+	setUsername(nextUsername: string): void {
+		const clean = nextUsername.trim().toLowerCase();
+		if (!this.session || !clean) return;
+		this.session = { ...this.session, username: clean };
+		if (!getSupabaseClient()) {
+			writeDemoSession(this.session);
+			const users = readDemoUsers();
+			const idx = users.findIndex((u) => u.userId === this.session?.userId);
+			if (idx >= 0) {
+				users[idx] = { ...users[idx], username: clean };
+				writeDemoUsers(users);
+			}
+		}
+	}
+
+	async checkUsernameAvailable(rawUsername: string): Promise<{ available: boolean; valid: boolean }> {
+		const check = validateUsername(rawUsername);
+		if (!check.valid) {
+			return { available: false, valid: false };
 		}
 		const sb = getSupabaseClient();
 		if (sb) {
-			const { data, error } = await sb.auth.signInWithPassword({
-				email: authEmail,
-				password
-			});
-			if (error) {
-				console.error('[ProjectVetter Auth] signInWithPassword failed:', error);
+			try {
+				return await api.checkUsernameAvailable(check.normalized);
+			} catch {
+				const { data, error } = await sb.rpc('is_username_available', {
+					p_username: check.normalized
+				});
+				if (error) {
+					throw new Error('Could not check username availability right now.');
+				}
+				return { available: Boolean(data), valid: true };
+			}
+		}
+		const users = readDemoUsers();
+		const taken = users.some((u) => u.username.toLowerCase() === check.normalized);
+		return { available: !taken, valid: true };
+	}
+
+	async signInWithPassword(identifier: string, password: string): Promise<void> {
+		const clean = identifier.trim().toLowerCase();
+		if (!clean || !password) {
+			throw new Error('Invalid username or password.');
+		}
+		const sb = getSupabaseClient();
+		if (sb) {
+			if (clean.includes('@')) {
+				const { data, error } = await sb.auth.signInWithPassword({
+					email: clean,
+					password
+				});
+				if (error || !data.session) {
+					throw new Error('Invalid username or password.');
+				}
+				this.session = mapSupabaseSession(data.session);
+				return;
+			}
+			// Username sign-in: resolve username -> email securely on the backend without
+			// ever exposing emails to the browser.
+			try {
+				const res = await api.signInWithIdentifier(clean, password);
+				const { data, error } = await sb.auth.setSession({
+					access_token: res.access_token,
+					refresh_token: res.refresh_token
+				});
+				if (error || !data.session) {
+					throw new Error('Invalid username or password.');
+				}
+				this.session = mapSupabaseSession(data.session);
+				return;
+			} catch {
 				throw new Error('Invalid username or password.');
 			}
-			if (data.session) {
-				this.session = mapSupabaseSession(data.session);
-			}
-			return;
+		}
+
+		// Local preview mode
+		const users = readDemoUsers();
+		const matched = clean.includes('@')
+			? users.find((u) => u.email.toLowerCase() === clean)
+			: users.find((u) => u.username.toLowerCase() === clean);
+		if (!matched || matched.password !== password) {
+			throw new Error('Invalid username or password.');
 		}
 		const demo: AuthSession = {
-			accessToken: `local-preview-token:${authEmail}`,
-			userId: `local-${authEmail}`,
-			email: authEmail,
-			username,
-			isAdmin: username === 'admin'
+			accessToken: `local-preview-token:${matched.email}`,
+			userId: matched.userId,
+			email: matched.email,
+			username: matched.username,
+			isAdmin: matched.username === 'admin'
 		};
 		writeDemoSession(demo);
 		this.session = demo;
 	}
 
-	async signUpWithPassword(identifier: string, password: string): Promise<void> {
-		const { authEmail, username } = toAuthEmail(identifier);
+	async signUpWithPassword(
+		rawUsername: string,
+		rawEmail: string,
+		password: string
+	): Promise<void> {
+		const uCheck = validateUsername(rawUsername);
+		if (!uCheck.valid) {
+			throw new Error(uCheck.error);
+		}
+		const eCheck = validateEmail(rawEmail);
+		if (!eCheck.valid) {
+			throw new Error(eCheck.error);
+		}
 		if (password.length < 6) {
 			throw new Error('Password must be at least 6 characters.');
 		}
+
+		const availability = await this.checkUsernameAvailable(uCheck.normalized);
+		if (!availability.available) {
+			throw new Error('That username is already taken. Please choose another one.');
+		}
+
 		const sb = getSupabaseClient();
 		if (sb) {
 			const { data, error } = await sb.auth.signUp({
-				email: authEmail,
+				email: eCheck.normalized,
 				password,
 				options: {
-					data: { username }
+					data: { username: uCheck.normalized }
 				}
 			});
 			if (error) {
-				console.error('[ProjectVetter Auth] signUpWithPassword failed:', error);
+				const msg = (error.message || '').toLowerCase();
+				if (msg.includes('already registered') || msg.includes('already exists')) {
+					throw new Error('An account with that email already exists. Try signing in instead.');
+				}
+				if (error.status === 429) {
+					throw new Error('Too many sign-up attempts. Please wait a minute and try again.');
+				}
 				throw new Error("We couldn't create your account. Please check your details and try again.");
 			}
 			if (data.session) {
 				this.session = mapSupabaseSession(data.session);
 				return;
 			}
-			throw new Error(
-				'Account created, but email confirmation is turned on in Supabase Auth. Disable "Confirm email" in Supabase Dashboard -> Authentication -> Providers -> Email to allow instant username sign-ups.'
-			);
+			throw new Error("We couldn't sign you in automatically. Please try signing in.");
 		}
+
+		// Local preview mode
+		const users = readDemoUsers();
+		if (users.some((u) => u.email.toLowerCase() === eCheck.normalized)) {
+			throw new Error('An account with that email already exists. Try signing in instead.');
+		}
+		const created: DemoUserRecord = {
+			userId: `local-${eCheck.normalized}`,
+			username: uCheck.normalized,
+			email: eCheck.normalized,
+			password
+		};
+		writeDemoUsers([...users, created]);
 		const demo: AuthSession = {
-			accessToken: `local-preview-token:${authEmail}`,
-			userId: `local-${authEmail}`,
-			email: authEmail,
-			username,
-			isAdmin: username === 'admin'
+			accessToken: `local-preview-token:${created.email}`,
+			userId: created.userId,
+			email: created.email,
+			username: created.username,
+			isAdmin: created.username === 'admin'
 		};
 		writeDemoSession(demo);
 		this.session = demo;
@@ -165,7 +323,7 @@ class AuthStore {
 
 	async requestPasswordReset(email: string): Promise<void> {
 		const clean = email.trim().toLowerCase();
-		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+		if (!EMAIL_RE.test(clean)) {
 			throw new Error('Please enter a valid email address.');
 		}
 		const sb = getSupabaseClient();
@@ -173,11 +331,8 @@ class AuthStore {
 			const redirectTo =
 				typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined;
 			const { error } = await sb.auth.resetPasswordForEmail(clean, { redirectTo });
-			if (error) {
-				console.error('[ProjectVetter Auth] resetPasswordForEmail failed:', error);
-				if (error.status === 429) {
-					throw new Error('Too many reset requests. Please wait a minute and try again.');
-				}
+			if (error && error.status === 429) {
+				throw new Error('Too many reset requests. Please wait a minute and try again.');
 			}
 		}
 	}
@@ -190,7 +345,6 @@ class AuthStore {
 		if (sb) {
 			const { error } = await sb.auth.updateUser({ password: newPassword });
 			if (error) {
-				console.error('[ProjectVetter Auth] updatePassword failed:', error);
 				throw new Error('This reset link may have expired. Please request a new one.');
 			}
 		}

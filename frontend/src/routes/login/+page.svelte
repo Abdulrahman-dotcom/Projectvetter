@@ -2,21 +2,35 @@
 	import { goto } from '$app/navigation';
 	import AuthShell from '$lib/components/AuthShell.svelte';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
-	import { auth } from '$lib/stores/auth.svelte';
+	import { auth, validateEmail, validateUsername } from '$lib/stores/auth.svelte';
+
+	type AvailabilityState = 'idle' | 'checking' | 'available' | 'taken' | 'error';
 
 	let mode = $state<'signin' | 'signup'>('signin');
+	let identifier = $state('');
 	let username = $state('');
+	let email = $state('');
 	let password = $state('');
 	let confirmPassword = $state('');
 	let busy = $state(false);
+
 	let formError = $state('');
+	let identifierError = $state('');
 	let usernameError = $state('');
+	let emailError = $state('');
 	let passwordError = $state('');
 	let confirmError = $state('');
 
+	let availability = $state<AvailabilityState>('idle');
+	let lastCheckedUsername = $state('');
+	let checkTimer: ReturnType<typeof setTimeout> | null = null;
+	let checkSeq = 0;
+
 	function clearErrors() {
 		formError = '';
+		identifierError = '';
 		usernameError = '';
+		emailError = '';
 		passwordError = '';
 		confirmError = '';
 	}
@@ -25,19 +39,91 @@
 		mode = next;
 		clearErrors();
 		confirmPassword = '';
+		availability = 'idle';
+		lastCheckedUsername = '';
+		if (checkTimer) {
+			clearTimeout(checkTimer);
+			checkTimer = null;
+		}
+	}
+
+	function handleUsernameInput() {
+		if (mode !== 'signup') return;
+		formError = '';
+		const raw = username;
+		const trimmed = raw.trim();
+		if (checkTimer) {
+			clearTimeout(checkTimer);
+			checkTimer = null;
+		}
+		if (!trimmed) {
+			usernameError = '';
+			availability = 'idle';
+			lastCheckedUsername = '';
+			return;
+		}
+		const check = validateUsername(raw);
+		if (!check.valid) {
+			usernameError = check.error;
+			availability = 'idle';
+			lastCheckedUsername = '';
+			return;
+		}
+		usernameError = '';
+		availability = 'checking';
+		const seq = ++checkSeq;
+		const candidate = check.normalized;
+		checkTimer = setTimeout(async () => {
+			try {
+				const res = await auth.checkUsernameAvailable(candidate);
+				if (seq !== checkSeq) return;
+				lastCheckedUsername = candidate;
+				if (res.available) {
+					availability = 'available';
+					usernameError = '';
+				} else {
+					availability = 'taken';
+					usernameError = 'That username is already taken.';
+				}
+			} catch {
+				if (seq !== checkSeq) return;
+				availability = 'error';
+			}
+		}, 350);
+	}
+
+	function handleEmailInput() {
+		if (!emailError) return;
+		const check = validateEmail(email);
+		if (check.valid) emailError = '';
 	}
 
 	function validate(): boolean {
 		clearErrors();
 		let valid = true;
-		const cleanUser = username.trim();
-		if (!cleanUser) {
-			usernameError = 'Please enter your username or email.';
-			valid = false;
-		} else if (mode === 'signup' && cleanUser.length < 3) {
-			usernameError = 'Username must be at least 3 characters.';
-			valid = false;
+
+		if (mode === 'signin') {
+			if (!identifier.trim()) {
+				identifierError = 'Please enter your username or email.';
+				valid = false;
+			}
+		} else {
+			const uCheck = validateUsername(username);
+			if (!uCheck.valid) {
+				usernameError = uCheck.error;
+				valid = false;
+			} else if (availability === 'taken' && lastCheckedUsername === uCheck.normalized) {
+				usernameError = 'That username is already taken.';
+				valid = false;
+			}
+
+			const eCheck = validateEmail(email);
+			if (!eCheck.valid) {
+				emailError = eCheck.error;
+				valid = false;
+			}
 		}
+
 		if (!password) {
 			passwordError = 'Please enter your password.';
 			valid = false;
@@ -45,6 +131,7 @@
 			passwordError = 'Password must be at least 6 characters.';
 			valid = false;
 		}
+
 		if (mode === 'signup') {
 			if (!confirmPassword) {
 				confirmError = 'Please confirm your password.';
@@ -54,6 +141,7 @@
 				valid = false;
 			}
 		}
+
 		return valid;
 	}
 
@@ -63,11 +151,12 @@
 		busy = true;
 		try {
 			if (mode === 'signin') {
-				await auth.signInWithPassword(username, password);
+				await auth.signInWithPassword(identifier, password);
+				await goto('/');
 			} else {
-				await auth.signUpWithPassword(username, password);
+				await auth.signUpWithPassword(username, email, password);
+				await goto('/setup');
 			}
-			await goto('/');
 		} catch (err) {
 			formError =
 				err instanceof Error
@@ -114,7 +203,8 @@
 
 			{#if auth.mode === 'local'}
 				<p class="banner banner-info" role="status">
-					Local preview mode: enter any username and password (6+ characters) to continue.
+					Local preview mode: create an account or sign in with <strong>ada_unilag</strong> /
+					<strong>ada@unilag.edu.ng</strong>.
 				</p>
 			{/if}
 
@@ -126,29 +216,84 @@
 				{#if mode === 'signin'}
 					Enter your username or email and password to access your project.
 				{:else}
-					Pick a username or email and password to start getting Dr. AI feedback on your chapters.
+					Choose a unique username and enter your email to start getting Dr. AI feedback on your
+					chapters.
 				{/if}
 			</p>
 
 			<form onsubmit={handleSubmit} novalidate>
-				<div class="field">
-					<label for="username">Username</label>
-					<input
-						id="username"
-						type="text"
-						bind:value={username}
-						autocomplete="username"
-						placeholder="e.g. ada_unilag or you@email.com"
-						aria-invalid={usernameError ? 'true' : undefined}
-						aria-describedby={usernameError ? 'username-error' : undefined}
-						class={{ 'has-error': Boolean(usernameError) }}
-						disabled={busy}
-						required
-					/>
-					{#if usernameError}
-						<p id="username-error" class="field-error" role="alert">{usernameError}</p>
-					{/if}
-				</div>
+				{#if mode === 'signin'}
+					<div class="field">
+						<label for="identifier">Username or email</label>
+						<input
+							id="identifier"
+							type="text"
+							bind:value={identifier}
+							autocomplete="username"
+							placeholder="e.g. ada_unilag or you@email.com"
+							aria-invalid={identifierError ? 'true' : undefined}
+							aria-describedby={identifierError ? 'identifier-error' : undefined}
+							class={{ 'has-error': Boolean(identifierError) }}
+							disabled={busy}
+							required
+						/>
+						{#if identifierError}
+							<p id="identifier-error" class="field-error" role="alert">{identifierError}</p>
+						{/if}
+					</div>
+				{:else}
+					<div class="field">
+						<label for="signup-username">Username</label>
+						<input
+							id="signup-username"
+							type="text"
+							bind:value={username}
+							oninput={handleUsernameInput}
+							autocomplete="username"
+							autocapitalize="none"
+							spellcheck="false"
+							placeholder="e.g. ada_unilag"
+							aria-invalid={usernameError ? 'true' : undefined}
+							aria-describedby={usernameError ? 'username-error' : 'username-hint'}
+							class={{ 'has-error': Boolean(usernameError) }}
+							disabled={busy}
+							required
+						/>
+						{#if usernameError}
+							<p id="username-error" class="field-error" role="alert">{usernameError}</p>
+						{:else if availability === 'checking'}
+							<p id="username-hint" class="field-hint" role="status">Checking availability…</p>
+						{:else if availability === 'available'}
+							<p id="username-hint" class="field-ok" role="status">Username is available</p>
+						{:else}
+							<p id="username-hint" class="field-hint">
+								3–20 characters: lowercase letters, numbers, and underscores only
+							</p>
+						{/if}
+					</div>
+
+					<div class="field">
+						<label for="signup-email">Email</label>
+						<input
+							id="signup-email"
+							type="email"
+							bind:value={email}
+							oninput={handleEmailInput}
+							autocomplete="email"
+							placeholder="you@email.com"
+							aria-invalid={emailError ? 'true' : undefined}
+							aria-describedby={emailError ? 'email-error' : 'email-hint'}
+							class={{ 'has-error': Boolean(emailError) }}
+							disabled={busy}
+							required
+						/>
+						{#if emailError}
+							<p id="email-error" class="field-error" role="alert">{emailError}</p>
+						{:else}
+							<p id="email-hint" class="field-hint">Used for password reset</p>
+						{/if}
+					</div>
+				{/if}
 
 				<PasswordInput
 					id="password"
@@ -177,7 +322,11 @@
 					/>
 				{/if}
 
-				<button type="submit" class="btn btn-primary full" disabled={busy}>
+				<button
+					type="submit"
+					class="btn btn-primary full"
+					disabled={busy || (mode === 'signup' && availability === 'checking')}
+				>
 					{#if busy}
 						{mode === 'signin' ? 'Signing in…' : 'Creating account…'}
 					{:else}
@@ -232,6 +381,17 @@
 	}
 	.has-error {
 		border-color: var(--color-danger-700);
+	}
+	.field-hint {
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.field-ok {
+		margin: 0;
+		font-size: var(--text-xs);
+		font-weight: var(--weight-medium);
+		color: var(--color-success-700);
 	}
 	.field-error {
 		margin: 0;

@@ -20,6 +20,7 @@ export interface PublicConfig {
 export interface Profile {
 	user_id: string;
 	email: string | null;
+	username?: string | null;
 	full_name: string;
 	school: string;
 	department: string;
