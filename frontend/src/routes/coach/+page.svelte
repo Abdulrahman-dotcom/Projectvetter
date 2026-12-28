@@ -104,7 +104,10 @@
 <svelte:head><title>Dr. AI · ProjectVetter AI</title></svelte:head>
 
 <h1>Dr. AI Coach</h1>
-<p class="lead">Ask questions about your chapter feedback. Dr. AI coaches you step-by-step without rewriting your work for you.</p>
+<p class="lead">
+	Dr. AI reviews your work — it does not write it for you. Ask questions about your chapter
+	feedback for step-by-step academic guidance (not a grade or a guarantee of supervisor approval).
+</p>
 
 {#if !auth.ready}
 	<AsyncState status="loading" />

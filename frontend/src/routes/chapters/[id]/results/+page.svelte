@@ -198,6 +198,10 @@
 				{/if}
 
 				<p class="summary">{report.summary}</p>
+				<p class="integrity-note">
+					Dr. AI reviews your work — it does not write it for you. Feedback is academic guidance,
+					not a grade or a guarantee of supervisor approval.
+				</p>
 
 				<div class="score-actions">
 					<a class="btn btn-primary" href={`/chapters/${chapter.id}/upload`}>Upload revised draft</a>
@@ -448,6 +452,11 @@
 	}
 	.summary {
 		margin: 0;
+	}
+	.integrity-note {
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
 	}
 	.score-actions {
 		display: flex;

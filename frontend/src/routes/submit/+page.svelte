@@ -312,6 +312,17 @@
 				{/if}
 			{/if}
 
+			<section class="card golden-thread" aria-labelledby="golden-thread-heading">
+				<div class="gt-head">
+					<h2 id="golden-thread-heading">Golden Thread Alignment Check</h2>
+					<span class="gt-pill">Coming soon</span>
+				</div>
+				<p class="gt-copy">
+					Cross-chapter consistency checking (Chapter 1 objectives ↔ Methodology ↔ Results &amp;
+					Conclusion) is in development and will appear here once ready.
+				</p>
+			</section>
+
 			<section class="section" aria-labelledby="checklist-heading">
 				<h2 id="checklist-heading">Readiness checklist</h2>
 				<ol class="checklist">
@@ -491,5 +502,35 @@
 		color: var(--color-success-700);
 		font-size: var(--text-xs);
 		font-weight: var(--weight-semibold);
+	}
+	.golden-thread {
+		margin-bottom: var(--space-8);
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.gt-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+	.gt-head h2 {
+		font-size: var(--text-base);
+		margin: 0;
+	}
+	.gt-pill {
+		padding: 3px 10px;
+		border-radius: var(--radius-full);
+		background: var(--color-surface-muted);
+		color: var(--color-neutral-700);
+		font-size: var(--text-xs);
+		font-weight: var(--weight-semibold);
+	}
+	.gt-copy {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-text-muted);
 	}
 </style>
