@@ -18,7 +18,7 @@
 <section class="error-wrap" role="alert" aria-live="polite">
 	<div class="card error-card">
 		<div class="error-icon" aria-hidden="true">
-			<Icon name={isNotFound ? 'file' : 'alert'} size={28} />
+			<Icon name={isNotFound ? 'inbox' : 'alert'} size={28} />
 		</div>
 		<p class="error-code">{isNotFound ? '404 · Page not found' : `Error ${page.status || 500}`}</p>
 		<h1>

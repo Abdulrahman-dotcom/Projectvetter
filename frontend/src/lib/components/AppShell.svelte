@@ -26,8 +26,11 @@
 	const readinessSummary = $derived(computeReadiness(readiness));
 
 	const AUTH_ROUTES = ['/login', '/forgot-password', '/reset-password'];
-	const isPublicLanding = $derived(page.url.pathname === '/' && auth.ready && !auth.isSignedIn);
-	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname) || isPublicLanding);
+	const PUBLIC_ROUTES = ['/', '/privacy', '/terms'];
+	const isPublicPage = $derived(
+		PUBLIC_ROUTES.includes(page.url.pathname) && auth.ready && !auth.isSignedIn
+	);
+	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname) || isPublicPage);
 
 	onMount(async () => {
 		initAnalytics();

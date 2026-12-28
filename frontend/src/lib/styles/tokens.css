@@ -117,6 +117,7 @@
 	--radius-lg: 18px;
 	--radius-xl: 22px;
 	--radius-full: 999px;
+	--radius-pill: var(--radius-full);
 
 	/* Elevation */
 	--shadow-sm: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.03);

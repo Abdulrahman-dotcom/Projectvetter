@@ -9,6 +9,7 @@
 	let sending = $state(false);
 	let errorText = $state('');
 	let textareaEl: HTMLTextAreaElement | undefined = $state();
+	let modalEl: HTMLDivElement | undefined = $state();
 
 	async function openModal() {
 		open = true;
@@ -24,9 +25,26 @@
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
-		if (open && event.key === 'Escape') {
+		if (!open) return;
+		if (event.key === 'Escape') {
 			event.preventDefault();
 			closeModal();
+			return;
+		}
+		if (event.key === 'Tab' && modalEl) {
+			const focusables = modalEl.querySelectorAll<HTMLElement>(
+				'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+			);
+			if (focusables.length === 0) return;
+			const first = focusables[0];
+			const last = focusables[focusables.length - 1];
+			if (event.shiftKey && document.activeElement === first) {
+				event.preventDefault();
+				last.focus();
+			} else if (!event.shiftKey && document.activeElement === last) {
+				event.preventDefault();
+				first.focus();
+			}
 		}
 	}
 
@@ -58,15 +76,20 @@
 <button type="button" class="feedback-trigger" onclick={openModal}>Send feedback</button>
 
 {#if open}
-	<div class="modal-backdrop" role="presentation" onclick={closeModal}>
+	<div
+		class="modal-backdrop"
+		role="presentation"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) closeModal();
+		}}
+	>
 		<div
 			class="card modal-box"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="feedback-title"
 			tabindex="-1"
-			onclick={(e) => e.stopPropagation()}
-			onkeydown={(e) => e.stopPropagation()}
+			bind:this={modalEl}
 		>
 			<h2 id="feedback-title">Send feedback</h2>
 			<p class="modal-sub">

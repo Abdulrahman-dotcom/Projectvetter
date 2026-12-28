@@ -18,7 +18,9 @@ class Settings(BaseSettings):
     environment: Literal["local", "test", "staging", "production"] = "local"
     log_level: str = "INFO"
     # Comma-separated list of allowed browser origins for CORS.
-    cors_origins: str = Field(default="http://localhost:5173,http://localhost:4173")
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173"
+    )
 
     # Supabase
     supabase_url: str = ""
