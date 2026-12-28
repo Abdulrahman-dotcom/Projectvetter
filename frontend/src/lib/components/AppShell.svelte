@@ -78,6 +78,14 @@
 				</div>
 			{/key}
 		</main>
+		<footer class="app-footer" aria-label="Legal links">
+			<span>ProjectVetter AI</span>
+			<nav class="footer-links" aria-label="Legal">
+				<a href="/privacy">Privacy Policy</a>
+				<span aria-hidden="true">·</span>
+				<a href="/terms">Terms of Use</a>
+			</nav>
+		</footer>
 	</div>
 	{#if !isAuthRoute}
 		<div class="tabbar-slot"><BottomTabBar /></div>
@@ -155,10 +163,47 @@
 			padding: var(--space-8) var(--space-6) var(--space-8);
 		}
 	}
+	.app-footer {
+		width: 100%;
+		max-width: var(--content-max);
+		margin: 0 auto;
+		padding: var(--space-4) var(--space-4)
+			calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-4));
+		border-top: 1px solid var(--color-border);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2) var(--space-4);
+		font-size: var(--text-xs);
+		color: var(--color-text-muted);
+	}
+	.footer-links {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.footer-links a {
+		color: var(--color-text-muted);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.footer-links a:hover {
+		color: var(--color-primary);
+	}
+	.shell.auth-mode .app-footer {
+		padding-bottom: var(--space-6);
+	}
+	@media (min-width: 768px) {
+		.app-footer {
+			padding: var(--space-4) var(--space-6) var(--space-6);
+		}
+	}
 	@media print {
 		.sidebar-slot,
 		.tabbar-slot,
-		.skip-link {
+		.skip-link,
+		.app-footer {
 			display: none !important;
 		}
 		main {

@@ -842,24 +842,91 @@ class SupabaseDataStore:
             data = res.json()
             return data if isinstance(data, str) and data.strip() else None
 
-    async def delete_user_data(self, user: CurrentUser) -> None:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            # 1. Remove user's uploaded files from private storage.
-            list_res = await client.post(
+    async def _list_storage_paths_recursive(
+        self,
+        client: httpx.AsyncClient,
+        user: CurrentUser,
+        prefix: str,
+    ) -> list[str]:
+        """Recursively collect all file object keys under a user's Storage prefix."""
+        found: list[str] = []
+        queue: list[str] = [prefix.rstrip("/")]
+        visited: set[str] = set()
+        while queue:
+            current = queue.pop(0)
+            if current in visited:
+                continue
+            visited.add(current)
+            res = await client.post(
                 f"{self._base}/storage/v1/object/list/{self._bucket}",
                 headers=self._user_headers(user),
-                json={"prefix": f"{user.user_id}/", "limit": 1000},
+                json={"prefix": f"{current}/", "limit": 1000},
             )
-            if list_res.status_code == 200:
-                entries = list_res.json()
-                prefixes = [f"{user.user_id}/{e['name']}" for e in entries if e.get("name")]
-                if prefixes:
-                    await client.request(
-                        "DELETE",
-                        f"{self._base}/storage/v1/object/{self._bucket}",
+            if res.status_code != 200:
+                continue
+            entries = res.json()
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                name = entry.get("name")
+                if not name:
+                    continue
+                full_path = f"{current}/{name}"
+                # Supabase Storage returns id=None for virtual folder entries.
+                if entry.get("id") is None:
+                    queue.append(full_path)
+                else:
+                    found.append(full_path)
+        return found
+
+    async def delete_user_data(self, user: CurrentUser) -> None:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            # 1. Collect all storage paths from chapter_versions and Storage tree
+            #    before cascading deletes remove the rows.
+            storage_paths: set[str] = set()
+            proj_res = await client.get(
+                f"{self._base}/rest/v1/projects",
+                headers=self._user_headers(user),
+                params={"user_id": f"eq.{user.user_id}", "select": "id"},
+            )
+            if proj_res.status_code == 200:
+                proj_ids = [r["id"] for r in proj_res.json() if r.get("id")]
+                if proj_ids:
+                    ch_res = await client.get(
+                        f"{self._base}/rest/v1/chapters",
                         headers=self._user_headers(user),
-                        json={"prefixes": prefixes},
+                        params={"project_id": f"in.({','.join(proj_ids)})", "select": "id"},
                     )
+                    if ch_res.status_code == 200:
+                        ch_ids = [r["id"] for r in ch_res.json() if r.get("id")]
+                        if ch_ids:
+                            ver_res = await client.get(
+                                f"{self._base}/rest/v1/chapter_versions",
+                                headers=self._user_headers(user),
+                                params={
+                                    "chapter_id": f"in.({','.join(ch_ids)})",
+                                    "select": "storage_path",
+                                },
+                            )
+                            if ver_res.status_code == 200:
+                                for row in ver_res.json():
+                                    if row.get("storage_path"):
+                                        storage_paths.add(row["storage_path"])
+
+            recursive_paths = await self._list_storage_paths_recursive(
+                client, user, user.user_id
+            )
+            storage_paths.update(recursive_paths)
+
+            all_paths = sorted(storage_paths)
+            for idx in range(0, len(all_paths), 100):
+                batch = all_paths[idx : idx + 100]
+                await client.request(
+                    "DELETE",
+                    f"{self._base}/storage/v1/object/{self._bucket}",
+                    headers=self._user_headers(user),
+                    json={"prefixes": batch},
+                )
             # 2. Delete projects (cascades to chapters and chapter_versions) and profile.
             await client.delete(
                 f"{self._base}/rest/v1/projects",

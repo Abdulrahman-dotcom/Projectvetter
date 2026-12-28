@@ -118,5 +118,23 @@ Always take a backup before applying schema changes:
    - Go to **Supabase Dashboard → Storage → `chapters`**.
    - Download important files manually or archive them with a service-role script into an encrypted local folder (never inside this Git repository).
 3. **Verify & Restore**
+   - Test restores on a staging Supabase project before relying on a backup.
+
+---
+
+## Data Retention & Optional Scheduled Cleanup
+
+| Data | Where stored | Retention |
+| :--- | :--- | :--- |
+| Profile (email, username, optional name/school/phone) | Postgres `profiles` + `auth.users` | Until the student deletes their account |
+| Project, chapters, review reports, notes, Dr. AI chat | Postgres (`projects`, `chapters`, `vetting_reports`, `issues`, `coach_messages`) | Until the student deletes their account (cascades from `projects`) |
+| Uploaded `.docx` / `.pdf` chapter versions | Private Supabase Storage bucket `chapters` | Until the student deletes their account (`DELETE /api/v1/me` removes all Storage objects recursively) |
+| Daily usage counters | Postgres `usage_counters` | Retained per day for quota enforcement |
+
+### Optional: Scheduled cleanup for old superseded chapter files
+If you want to prune older non-latest chapter versions (for example, superseded uploads older than 180 days) to control Storage costs, you can schedule a monthly Supabase Edge Function or Python cron job using `SUPABASE_SERVICE_ROLE_KEY` that:
+1. Queries `chapter_versions` where `created_at < now() - interval '180 days'` AND `id NOT IN (SELECT latest_version_id FROM chapters WHERE latest_version_id IS NOT NULL)`.
+2. Deletes each `storage_path` from the `chapters` Storage bucket in batches of 100.
+3. Updates or removes the expired `chapter_versions` metadata rows (only after notifying students in the Privacy Policy).
    - Keep backups outside the repo (and never commit `.sql` dumps containing user data).
    - To restore a logical dump to a staging/recovery database: `psql "<connection-string>" -f backup_schema.sql` followed by `backup_data.sql`.
