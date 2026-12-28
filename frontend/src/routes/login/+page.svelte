@@ -13,6 +13,7 @@
 	let password = $state('');
 	let confirmPassword = $state('');
 	let busy = $state(false);
+	let shakeCard = $state(false);
 
 	let formError = $state('');
 	let identifierError = $state('');
@@ -164,6 +165,12 @@
 					: mode === 'signin'
 						? 'Invalid username or password.'
 						: "We couldn't create your account. Please try again.";
+			if (mode === 'signin') {
+				shakeCard = false;
+				queueMicrotask(() => {
+					shakeCard = true;
+				});
+			}
 		} finally {
 			busy = false;
 		}
@@ -179,7 +186,10 @@
 		title={mode === 'signin' ? 'Sign in to ProjectVetter' : 'Create your account'}
 		backHref="/"
 	>
-		<section class="card auth-card">
+		<section
+			class={['card auth-card', { shake: shakeCard }]}
+			onanimationend={() => (shakeCard = false)}
+		>
 			<div class="mode-tabs" role="tablist" aria-label="Authentication mode">
 				<button
 					type="button"
@@ -346,6 +356,10 @@
 		width: 100%;
 		border-radius: var(--radius-xl);
 		box-shadow: var(--shadow-md);
+		animation: pv-fade-up var(--duration-base) var(--ease-out) both;
+	}
+	.auth-card.shake {
+		animation: pv-shake 300ms var(--ease-out);
 	}
 	.mode-tabs {
 		display: grid;
@@ -398,6 +412,7 @@
 		font-size: var(--text-xs);
 		font-weight: var(--weight-medium);
 		color: var(--color-danger-700);
+		animation: pv-fade-in var(--duration-fast) var(--ease-out) both;
 	}
 	.forgot-row {
 		display: flex;

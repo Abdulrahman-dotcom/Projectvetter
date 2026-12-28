@@ -5,9 +5,11 @@
 	import type { Chapter, ChapterVersion } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import FormShell from '$lib/components/FormShell.svelte';
+	import Icon from '$lib/components/Icon.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { formatBytes, formatShortDate } from '$lib/copy';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 
 	const chapterId = $derived(page.params.id ?? '');
 
@@ -155,9 +157,11 @@
 			selectedFile = null;
 			uploading = false;
 			if (created.job_id) {
+				toast.show(`Version ${created.version_no} uploaded — Dr. AI is reviewing it.`);
 				await pollJob(created.job_id, chapter.id, created.id);
 			} else {
 				uploadSuccess = `Version ${created.version_no} uploaded safely.`;
+				toast.show(uploadSuccess);
 			}
 		} catch (err) {
 			uploadError = err instanceof Error ? err.message : 'Upload failed. Please try again.';
@@ -199,7 +203,10 @@
 					<p class="banner banner-error" role="alert">{uploadError}</p>
 				{/if}
 				{#if uploadSuccess}
-					<p class="banner banner-success" role="status">{uploadSuccess}</p>
+					<p class="banner banner-success success-row" role="status">
+						<span class="success-tick" aria-hidden="true"><Icon name="check" size={16} /></span>
+						<span>{uploadSuccess}</span>
+					</p>
 				{/if}
 
 				<div
@@ -271,8 +278,11 @@
 				{/if}
 
 				{#if vetting}
-					<p class="banner banner-info" role="status">
-						Dr. AI is reading and reviewing your chapter… This usually takes a few seconds.
+					<p class="banner banner-info vetting-row" role="status">
+						<span class="typing-dots" aria-hidden="true">
+							<span></span><span></span><span></span>
+						</span>
+						<span>Dr. AI is reading and reviewing your chapter… This usually takes a few seconds.</span>
 					</p>
 				{/if}
 			</section>
@@ -325,10 +335,53 @@
 		align-items: center;
 		gap: var(--space-2);
 		background: var(--color-bg);
+		transition:
+			border-color var(--duration-base) var(--ease-out),
+			background-color var(--duration-base) var(--ease-out),
+			transform var(--duration-base) var(--ease-out),
+			box-shadow var(--duration-base) var(--ease-out);
 	}
 	.dropzone.active {
 		border-color: var(--color-primary);
 		background: var(--color-primary-soft);
+		transform: scale(1.01);
+		box-shadow: var(--shadow-md);
+	}
+	.success-row,
+	.vetting-row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.success-tick {
+		display: inline-grid;
+		place-items: center;
+		width: 24px;
+		height: 24px;
+		border-radius: var(--radius-full);
+		background: var(--color-success-600);
+		color: var(--color-text-on-primary);
+		flex-shrink: 0;
+		animation: pv-tick-pop 280ms var(--ease-out) both;
+	}
+	.typing-dots {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex-shrink: 0;
+	}
+	.typing-dots span {
+		width: 6px;
+		height: 6px;
+		border-radius: var(--radius-full);
+		background: var(--color-primary);
+		animation: pv-typing-dot 900ms var(--ease-out) infinite;
+	}
+	.typing-dots span:nth-child(2) {
+		animation-delay: 140ms;
+	}
+	.typing-dots span:nth-child(3) {
+		animation-delay: 280ms;
 	}
 	.drop-title {
 		font-weight: var(--weight-semibold);
@@ -373,7 +426,7 @@
 		display: block;
 		height: 100%;
 		background: var(--color-primary);
-		transition: width var(--duration-fast);
+		transition: width var(--duration-base) var(--ease-out);
 	}
 	.history h2 {
 		font-size: var(--text-lg);

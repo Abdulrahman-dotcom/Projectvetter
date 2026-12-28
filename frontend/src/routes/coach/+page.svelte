@@ -188,6 +188,14 @@
 							</div>
 						{/each}
 					{/if}
+					{#if sending}
+						<div class="bubble assistant typing-bubble" role="status" aria-label="Dr. AI is typing">
+							<span class="role-label">Dr. AI</span>
+							<span class="typing-dots" aria-hidden="true">
+								<span></span><span></span><span></span>
+							</span>
+						</div>
+					{/if}
 				</div>
 
 				<form class="composer" onsubmit={handleSubmit}>
@@ -288,6 +296,31 @@
 		border-radius: var(--radius-lg);
 		white-space: pre-line;
 		overflow-wrap: anywhere;
+		animation: pv-fade-up var(--duration-base) var(--ease-out) both;
+	}
+	.typing-bubble {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+	}
+	.typing-dots {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: var(--space-1) 0;
+	}
+	.typing-dots span {
+		width: 6px;
+		height: 6px;
+		border-radius: var(--radius-full);
+		background: var(--color-primary);
+		animation: pv-typing-dot 900ms var(--ease-out) infinite;
+	}
+	.typing-dots span:nth-child(2) {
+		animation-delay: 140ms;
+	}
+	.typing-dots span:nth-child(3) {
+		animation-delay: 280ms;
 	}
 	.bubble p {
 		margin: 0;

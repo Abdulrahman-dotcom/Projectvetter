@@ -6,6 +6,7 @@
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import { auth, validateUsername } from '$lib/stores/auth.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 
 	const NG_PHONE_RE = /^(?:\+?234|0)[789][01]\d{8}$/;
 
@@ -83,11 +84,9 @@
 	});
 
 	function showToast(message: string) {
-		toastMessage = message;
+		toast.show(message, 'success');
+		toastMessage = '';
 		if (toastTimer) clearTimeout(toastTimer);
-		toastTimer = setTimeout(() => {
-			toastMessage = '';
-		}, 4000);
 	}
 
 	async function load() {
@@ -225,6 +224,7 @@
 		try {
 			await navigator.clipboard.writeText(referralCode);
 			copied = true;
+			toast.show('Referral code copied to clipboard.');
 			setTimeout(() => (copied = false), 2500);
 		} catch {
 			showToast(`Referral code: ${referralCode}`);
@@ -376,7 +376,7 @@
 								<form onsubmit={handleSave} novalidate>
 									<div class="fields-grid">
 										<div class="field">
-											<label for="full-name">Full name</label>
+											<label for="full-name">What should we call you? (optional)</label>
 											<input
 												id="full-name"
 												type="text"
@@ -384,6 +384,7 @@
 												autocomplete="name"
 												placeholder="e.g. Ada Okafor"
 											/>
+											<p class="field-hint">Used for your personal greeting on the Home screen</p>
 										</div>
 
 										<div class="field">
@@ -856,6 +857,7 @@
 		font-size: var(--text-xs);
 		font-weight: var(--weight-medium);
 		color: var(--color-danger-700);
+		animation: pv-fade-in var(--duration-fast) var(--ease-out) both;
 	}
 	.form-footer {
 		display: flex;

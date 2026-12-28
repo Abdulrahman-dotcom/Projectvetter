@@ -7,6 +7,7 @@
 	import SeverityBadge from '$lib/components/SeverityBadge.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 
 	const chapterId = $derived(page.params.id ?? '');
 
@@ -98,6 +99,7 @@
 			actionSuccess = chapter.marked_ready_manually
 				? 'Chapter marked ready. You can still upload an improved draft anytime.'
 				: 'Chapter marked ready.';
+			toast.show(actionSuccess);
 		} catch (err) {
 			actionError = err instanceof Error ? err.message : 'Could not update chapter status.';
 		} finally {
@@ -505,6 +507,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+		animation: pv-fade-up var(--duration-base) var(--ease-out) both;
 	}
 	.issue-head {
 		display: flex;
@@ -564,6 +567,7 @@
 		display: block;
 		height: 100%;
 		background: var(--color-primary);
+		transition: width var(--duration-slow) var(--ease-out);
 	}
 	.rubric-comment {
 		margin: 0;

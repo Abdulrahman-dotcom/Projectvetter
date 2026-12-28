@@ -5,10 +5,12 @@
 	import FormShell from '$lib/components/FormShell.svelte';
 	import WizardActions from '$lib/components/WizardActions.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 
 	const CITATION_STYLES = ['APA 7th', 'Harvard', 'IEEE', 'MLA', 'Chicago'] as const;
 
 	let step = $state<1 | 2>(1);
+	let preferredName = $state('');
 	let topic = $state('');
 	let school = $state('');
 	let department = $state('');
@@ -26,9 +28,15 @@
 
 	onMount(async () => {
 		try {
-			const cfg = await api.getPublicConfig();
-			if (cfg.default_chapter_titles.length === 5) {
+			const [cfg, prof] = await Promise.all([
+				api.getPublicConfig().catch(() => null),
+				auth.isSignedIn ? api.getProfile().catch(() => null) : Promise.resolve(null)
+			]);
+			if (cfg && cfg.default_chapter_titles.length === 5) {
 				chapterTitles = cfg.default_chapter_titles.map((c) => c.title);
+			}
+			if (prof?.full_name?.trim()) {
+				preferredName = prof.full_name.trim();
 			}
 		} catch {
 			// Keep sensible defaults if config fetch fails.
@@ -54,6 +62,10 @@
 		error = '';
 		busy = true;
 		try {
+			const cleanName = preferredName.trim();
+			if (cleanName) {
+				await api.updateProfile({ full_name: cleanName }).catch(() => null);
+			}
 			await api.createProject({
 				topic: topic.trim(),
 				school: school.trim(),
@@ -61,6 +73,7 @@
 				supervisor_name: supervisorName.trim(),
 				chapter_titles: chapterTitles.map((t) => t.trim())
 			});
+			toast.show('Project saved! Upload your first chapter to get started.');
 			await goto('/chapters');
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Could not save your project. Please try again.';
@@ -96,6 +109,19 @@
 
 				<form onsubmit={nextStep}>
 					<div class="form-grid">
+						<div class="field span-2">
+							<label for="preferred-name">What should we call you? (optional)</label>
+							<input
+								id="preferred-name"
+								type="text"
+								bind:value={preferredName}
+								autocomplete="name"
+								placeholder="e.g. Ada"
+								maxlength="120"
+							/>
+							<p class="help">Used for your personal greeting on the Home screen.</p>
+						</div>
+
 						<div class="field span-2">
 							<label for="topic">Project topic</label>
 							<input

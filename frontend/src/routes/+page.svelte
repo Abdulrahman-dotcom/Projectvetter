@@ -18,7 +18,9 @@
 	let profile = $state<Profile | null>(null);
 	let activeReport = $state<VettingReport | null>(null);
 	let tipDismissed = $state(false);
+	let tipStriking = $state(false);
 	let errorMessage = $state('');
+	let displayReadinessPct = $state(0);
 
 	function timeGreeting(): string {
 		const hour = new Date().getHours();
@@ -34,21 +36,95 @@
 			if (first && first.toLowerCase() !== 'admin') return first;
 		}
 		const uname = (profile?.username ?? auth.session?.username ?? '').trim();
-		if (uname && uname.toLowerCase() !== 'admin') return uname;
+		if (uname && uname.length <= 14 && uname.toLowerCase() !== 'admin') return uname;
 		return '';
 	});
 
 	const greetingHeading = $derived(
-		greetingName ? `${timeGreeting()}, ${greetingName} ✨` : `${timeGreeting()} ✨`
+		greetingName ? `${timeGreeting()}, ${greetingName}` : timeGreeting()
 	);
 
 	const readyCount = $derived(
 		project ? project.chapters.filter((c) => c.status === 'ready').length : 0
 	);
 
+	const totalChapters = $derived(project?.chapters.length ?? 5);
+	const allReady = $derived(project !== null && totalChapters > 0 && readyCount === totalChapters);
+
+	const readinessPct = $derived.by(() => {
+		if (!project || project.chapters.length === 0) return 0;
+		const sum = project.chapters.reduce((acc, ch) => acc + chapterProgress(ch), 0);
+		return Math.round(sum / project.chapters.length);
+	});
+
+	$effect(() => {
+		const target = readinessPct;
+		if (typeof window === 'undefined') {
+			displayReadinessPct = target;
+			return;
+		}
+		const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+		if (reduced) {
+			displayReadinessPct = target;
+			return;
+		}
+		const start = displayReadinessPct;
+		if (start === target) return;
+		const duration = 300;
+		const t0 = performance.now();
+		let raf = 0;
+		const tick = (now: number) => {
+			const elapsed = Math.min(1, (now - t0) / duration);
+			const eased = 1 - Math.pow(1 - elapsed, 3);
+			displayReadinessPct = Math.round(start + (target - start) * eased);
+			if (elapsed < 1) {
+				raf = requestAnimationFrame(tick);
+			}
+		};
+		raf = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(raf);
+	});
+
 	const nextChapter = $derived<Chapter | null>(
 		project ? (project.chapters.find((c) => c.status !== 'ready') ?? null) : null
 	);
+
+	const dynamicSubtitle = $derived.by(() => {
+		if (!project) return "Let's set up your project";
+		if (allReady) return "You're ready for your defense";
+		if (nextChapter) {
+			if (nextChapter.status === 'needs_fixes') {
+				const count =
+					activeReport && activeReport.chapter_id === nextChapter.id
+						? activeReport.issues.length
+						: 0;
+				if (count > 0) {
+					return `Chapter ${nextChapter.number} has ${count} ${count === 1 ? 'note' : 'notes'} waiting`;
+				}
+				return `Chapter ${nextChapter.number} has notes waiting`;
+			}
+			if (nextChapter.status === 'vetting') {
+				return `Dr. AI is reviewing Chapter ${nextChapter.number}`;
+			}
+			if (nextChapter.status === 'uploaded') {
+				return `Chapter ${nextChapter.number} is uploaded and ready for review`;
+			}
+			if (readyCount > 0) {
+				return `${readyCount} of ${totalChapters} chapters ready — up next: Chapter ${nextChapter.number}`;
+			}
+			return `Start by uploading Chapter ${nextChapter.number}: ${nextChapter.title}`;
+		}
+		return project.topic;
+	});
+
+	function handleMarkTipDone() {
+		if (tipStriking || tipDismissed) return;
+		tipStriking = true;
+		window.setTimeout(() => {
+			tipDismissed = true;
+			tipStriking = false;
+		}, 240);
+	}
 
 	function chapterProgress(ch: Chapter): number {
 		if (ch.status === 'ready') return 100;
@@ -141,15 +217,15 @@
 	{#if !auth.ready}
 		<AsyncState status="loading" />
 	{:else if !auth.isSignedIn}
-		<div class="greeting-block">
-			<h1>Welcome ✨</h1>
+		<div class="greeting-block fade-item" style="--stagger: 0">
+			<h1>{timeGreeting()}</h1>
 			<p class="subtitle">
 				Get each chapter of your final-year project reviewed by Dr. AI before it reaches your
 				supervisor.
 			</p>
 		</div>
 
-		<section class="hero-card" aria-labelledby="next-step-title">
+		<section class="hero-card fade-item" style="--stagger: 1" aria-labelledby="next-step-title">
 			<span class="chapter-pill">YOUR NEXT STEP</span>
 			<h2 id="next-step-title">Sign in to start your project</h2>
 			<p class="hero-desc">
@@ -196,21 +272,13 @@
 		</section>
 	{:else}
 		<AsyncState {status} {errorMessage} onretry={load}>
-			<div class="greeting-block">
+			<div class="greeting-block fade-item" style="--stagger: 0">
 				<h1>{greetingHeading}</h1>
-				{#if project}
-					<p class="subtitle">
-						{project.topic}{#if project.school} · {project.school}{/if}
-					</p>
-				{:else}
-					<p class="subtitle">
-						Let's set up your final-year project so Dr. AI can start reviewing your chapters.
-					</p>
-				{/if}
+				<p class="subtitle">{dynamicSubtitle}</p>
 			</div>
 
 			{#if !project}
-				<section class="hero-card" aria-labelledby="next-step-title">
+				<section class="hero-card fade-item" style="--stagger: 1" aria-labelledby="next-step-title">
 					<span class="chapter-pill">YOUR NEXT STEP</span>
 					<h2 id="next-step-title">Set up your project</h2>
 					<p class="hero-desc">
@@ -257,9 +325,9 @@
 				</section>
 			{:else}
 				<div class="dashboard-grid">
-					<div class="hero-area">
+					<div class="hero-area fade-item" style="--stagger: 1">
 						<p class="col-label">Your Next Step</p>
-						<section class="hero-card" aria-labelledby="next-step-title">
+						<section class={['hero-card', { 'hero-celebrate': allReady }]} aria-labelledby="next-step-title">
 							{#if nextChapter}
 								<span class="chapter-pill">
 									CHAPTER {nextChapter.number}: {nextChapter.title.toUpperCase()}
@@ -309,6 +377,14 @@
 									Recommended ready score: 75% · Stored privately under your account
 								</p>
 							{:else}
+								<div class="celebration-burst" aria-hidden="true">
+									<span class="spark s1"></span>
+									<span class="spark s2"></span>
+									<span class="spark s3"></span>
+									<span class="spark s4"></span>
+									<span class="spark s5"></span>
+									<span class="spark s6"></span>
+								</div>
 								<span class="chapter-pill pill-ready">ALL 5 CHAPTERS READY</span>
 								<h2 id="next-step-title">Your project is ready for Defense Prep</h2>
 								<p class="hero-desc">
@@ -325,7 +401,7 @@
 						</section>
 					</div>
 
-					<aside class="coach-col" aria-label="Dr. AI Coach spotlight">
+					<aside class="coach-col fade-item" style="--stagger: 2" aria-label="Dr. AI Coach spotlight">
 						<section class="card coach-card">
 							<div class="coach-head">
 								<span class="coach-icon"><Icon name="coach" size={20} /></span>
@@ -337,11 +413,11 @@
 							</div>
 
 							{#if tipDismissed}
-								<div class="coach-bubble">
+								<div class="coach-bubble coach-note-in">
 									<p>Nice work! Open Dr. AI anytime you want step-by-step help on a section.</p>
 								</div>
 							{:else}
-								<div class="coach-bubble">
+								<div class={['coach-bubble', 'coach-note-in', { 'tip-striking': tipStriking }]}>
 									<p>{coachTip}</p>
 								</div>
 							{/if}
@@ -358,7 +434,8 @@
 									<button
 										type="button"
 										class="btn btn-ghost coach-btn"
-										onclick={() => (tipDismissed = true)}
+										disabled={tipStriking}
+										onclick={handleMarkTipDone}
 									>
 										Mark done
 									</button>
@@ -370,12 +447,14 @@
 					<section class="chapters-section" aria-labelledby="chapters-title">
 						<div class="section-head">
 							<h2 id="chapters-title">Your Chapters</h2>
-							<span class="section-meta">{readyCount} of {project.chapters.length} Ready</span>
+							<span class="section-meta">
+								{readyCount} of {project.chapters.length} Ready · {displayReadinessPct}%
+							</span>
 						</div>
 
 						<ol class="chapters-grid">
-							{#each project.chapters as ch (ch.id)}
-								<li>
+							{#each project.chapters as ch, idx (ch.id)}
+								<li class="fade-item" style={`--stagger: ${idx + 2}`}>
 									<a class="chapter-tile" href={chapterHref(ch)}>
 										<div class="tile-left">
 											<span class={['status-dot', ch.status]} aria-hidden="true">
@@ -424,6 +503,79 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-5);
+	}
+	.fade-item {
+		animation: pv-fade-up 260ms var(--ease-out) both;
+		animation-delay: calc(var(--stagger, 0) * 60ms);
+	}
+	.hero-celebrate {
+		position: relative;
+		overflow: hidden;
+	}
+	.celebration-burst {
+		position: absolute;
+		top: 22px;
+		left: 92px;
+		pointer-events: none;
+	}
+	.spark {
+		position: absolute;
+		width: 7px;
+		height: 7px;
+		border-radius: 2px;
+		animation: pv-confetti-burst 380ms var(--ease-out) both;
+	}
+	.spark.s1 {
+		background: var(--color-primary-500);
+		--tx: -28px;
+		--ty: -22px;
+		--rot: -40deg;
+	}
+	.spark.s2 {
+		background: var(--color-success-600);
+		--tx: 26px;
+		--ty: -26px;
+		--rot: 55deg;
+		animation-delay: 40ms;
+	}
+	.spark.s3 {
+		background: var(--color-warning-500);
+		--tx: -14px;
+		--ty: -32px;
+		--rot: 80deg;
+		animation-delay: 60ms;
+	}
+	.spark.s4 {
+		background: var(--color-primary-300);
+		--tx: 34px;
+		--ty: -8px;
+		--rot: -65deg;
+		animation-delay: 80ms;
+	}
+	.spark.s5 {
+		background: var(--color-success-600);
+		--tx: -34px;
+		--ty: -4px;
+		--rot: 35deg;
+		animation-delay: 50ms;
+	}
+	.spark.s6 {
+		background: var(--color-warning-500);
+		--tx: 12px;
+		--ty: -34px;
+		--rot: -30deg;
+		animation-delay: 90ms;
+	}
+	.coach-note-in {
+		animation: pv-fade-up var(--duration-base) var(--ease-out) both;
+		transition:
+			opacity var(--duration-base) var(--ease-out),
+			transform var(--duration-base) var(--ease-out);
+	}
+	.tip-striking {
+		opacity: 0.45;
+		text-decoration: line-through;
+		transform: translateX(4px);
 	}
 	.greeting-block {
 		text-align: center;
@@ -727,6 +879,7 @@
 		height: 100%;
 		border-radius: var(--radius-full);
 		background: var(--color-primary);
+		transition: width var(--duration-slow) var(--ease-out);
 	}
 	@media (min-width: 640px) {
 		.hero-actions {

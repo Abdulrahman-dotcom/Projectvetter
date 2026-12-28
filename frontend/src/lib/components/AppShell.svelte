@@ -9,6 +9,7 @@
 	import LaunchBanner from './LaunchBanner.svelte';
 	import OfflineBanner from './OfflineBanner.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import ToastHost from './ToastHost.svelte';
 	import TopBar from './TopBar.svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -71,12 +72,17 @@
 			<LaunchBanner {paymentsEnabled} {freePeriodEndsAt} />
 		{/if}
 		<main id="main" tabindex="-1">
-			{@render children()}
+			{#key page.url.pathname}
+				<div class="route-stage">
+					{@render children()}
+				</div>
+			{/key}
 		</main>
 	</div>
 	{#if !isAuthRoute}
 		<div class="tabbar-slot"><BottomTabBar /></div>
 	{/if}
+	<ToastHost />
 </div>
 
 <style>
@@ -120,6 +126,9 @@
 		outline: none;
 		flex: 1;
 		min-width: 0;
+	}
+	.route-stage {
+		animation: pv-fade-in var(--duration-fast) var(--ease-out) both;
 	}
 	.shell.auth-mode main {
 		padding-bottom: var(--space-10);
