@@ -335,8 +335,9 @@
 					</ol>
 				</section>
 			{:else}
-				<div class="dashboard-grid">
-					<div class="hero-area fade-item" style="--stagger: 1">
+				<div class="dashboard-stack">
+					<div class="home-top-row">
+						<div class="hero-area fade-item" style="--stagger: 1">
 						<p class="col-label">Your Next Step</p>
 
 						{#if summary.isDefenseReady}
@@ -530,6 +531,7 @@
 							{/if}
 						</section>
 					</aside>
+					</div>
 
 					<section class="chapters-section" aria-labelledby="chapters-title">
 						<div class="section-head">
@@ -601,33 +603,34 @@
 		letter-spacing: 0.05em;
 		color: var(--color-text-muted);
 	}
-	/* Row 1: Next Step (left) + Dr. AI Coach (right) on desktop; stacked on mobile/tablet.
-	   Row 2: Your Chapters full-width below both columns. All children use min-width: 0. */
-	.dashboard-grid {
+	/* Row 1: Next Step (left) + Dr. AI Coach (right, fixed 360px on >= 1024px); stacked below 1024px.
+	   Row 2: Your Chapters as its own full-width section OUTSIDE Row 1. */
+	.dashboard-stack {
+		width: 100%;
+		min-width: 0;
+		display: block;
+	}
+	.home-top-row {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		grid-template-areas:
-			'hero'
-			'coach'
-			'chapters';
 		gap: var(--space-6);
 		align-items: start;
+		width: 100%;
+		min-width: 0;
 	}
 	.hero-area {
-		grid-area: hero;
 		min-width: 0;
 	}
 	.coach-col {
-		grid-area: coach;
 		min-width: 0;
 	}
 	.chapters-section {
-		grid-area: chapters;
+		margin-top: var(--space-6);
 		min-width: 0;
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-3);
+		gap: var(--space-4);
 	}
 	.hero-card {
 		width: 100%;
@@ -875,14 +878,14 @@
 		font-weight: var(--weight-medium);
 		color: var(--color-text-muted);
 	}
-	/* Equal-width wrapping grid: 1 col (<480), 2 cols (480-767), 3 cols (768-1199), 5 cols (1200+) */
+	/* Equal-width wrapping grid with 16px gaps and min-width: 0 on all children. */
 	.chapters-grid {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--space-3);
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+		gap: var(--space-4);
 	}
 	.chapters-grid li {
 		display: flex;
@@ -968,11 +971,6 @@
 		color: var(--color-primary);
 		white-space: nowrap;
 	}
-	@media (min-width: 480px) {
-		.chapters-grid {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-	}
 	@media (min-width: 640px) {
 		.hero-actions {
 			flex-direction: row;
@@ -982,26 +980,17 @@
 			text-align: left;
 		}
 	}
-	@media (min-width: 768px) {
-		.chapters-grid {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-		}
-	}
 	@media (min-width: 1024px) {
 		.greeting-block h1 {
 			font-size: var(--text-3xl);
 		}
-		.dashboard-grid {
-			grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-			grid-template-areas:
-				'hero coach'
-				'chapters chapters';
+		.home-top-row {
+			grid-template-columns: minmax(0, 1fr) 360px;
 			gap: var(--space-6);
+			align-items: start;
 		}
-	}
-	@media (min-width: 1200px) {
-		.chapters-grid {
-			grid-template-columns: repeat(5, minmax(0, 1fr));
+		.chapters-section {
+			margin-top: var(--space-8);
 		}
 	}
 </style>
