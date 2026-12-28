@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -32,12 +33,42 @@ _PDF_ONLY_WORD_MSG = (
 )
 _MAX_TOTAL_COMPILE_BYTES = 40 * 1024 * 1024  # 40 MB combined cap
 
-# Fingerprint cache: (user_id, project_id, kind, fingerprint) -> bytes
-_compile_cache: dict[tuple[str, str, str, str], bytes] = {}
+# Private in-memory fingerprint cache (owner-only; auto-expires after 30 minutes).
+_CACHE_TTL_SECONDS = 1800
+_MAX_CACHE_ENTRIES = 20
+_compile_cache: dict[tuple[str, str, str, str], tuple[float, bytes]] = {}
 
 
 def reset_compile_cache() -> None:
     _compile_cache.clear()
+
+
+def _prune_compile_cache(now: float) -> None:
+    expired = [k for k, (exp, _) in _compile_cache.items() if exp <= now]
+    for k in expired:
+        _compile_cache.pop(k, None)
+    while len(_compile_cache) > _MAX_CACHE_ENTRIES:
+        oldest = min(_compile_cache.items(), key=lambda item: item[1][0])[0]
+        _compile_cache.pop(oldest, None)
+
+
+def _get_cached_compile(cache_key: tuple[str, str, str, str]) -> bytes | None:
+    now = time.monotonic()
+    _prune_compile_cache(now)
+    entry = _compile_cache.get(cache_key)
+    if entry is None:
+        return None
+    exp, payload = entry
+    if exp <= now:
+        _compile_cache.pop(cache_key, None)
+        return None
+    return payload
+
+
+def _set_cached_compile(cache_key: tuple[str, str, str, str], payload: bytes) -> None:
+    now = time.monotonic()
+    _prune_compile_cache(now)
+    _compile_cache[cache_key] = (now + _CACHE_TTL_SECONDS, payload)
 
 
 class CompileSectionInfo(BaseModel):
@@ -287,7 +318,7 @@ async def compile_docx_endpoint(
     is_draft = open_notes > 0
     fp = _compile_fingerprint(project, inputs, tpl.id, is_draft)
     cache_key = (user.user_id, project.id, "docx", fp)
-    cached = _compile_cache.get(cache_key)
+    cached = _get_cached_compile(cache_key)
     cache_state = "HIT" if cached is not None else "MISS"
     if cached is None:
         cached = compile_project_docx(
@@ -296,7 +327,7 @@ async def compile_docx_endpoint(
             is_draft=is_draft,
             template_id=tpl.id,
         )
-        _compile_cache[cache_key] = cached
+        _set_cached_compile(cache_key, cached)
 
     profile = await store.get_profile(user)
     filename = build_compile_filename(profile.username, project.topic, "docx")
@@ -331,7 +362,7 @@ async def compile_pdf_endpoint(
     is_draft = open_notes > 0
     fp = _compile_fingerprint(project, inputs, tpl.id, is_draft)
     cache_key = (user.user_id, project.id, "pdf", fp)
-    cached = _compile_cache.get(cache_key)
+    cached = _get_cached_compile(cache_key)
     cache_state = "HIT" if cached is not None else "MISS"
     if cached is None:
         cached = compile_project_pdf(
@@ -340,7 +371,7 @@ async def compile_pdf_endpoint(
             is_draft=is_draft,
             template_id=tpl.id,
         )
-        _compile_cache[cache_key] = cached
+        _set_cached_compile(cache_key, cached)
 
     profile = await store.get_profile(user)
     filename = build_compile_filename(profile.username, project.topic, "pdf")
