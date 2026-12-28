@@ -269,5 +269,21 @@ export const api = {
 		a.remove();
 		URL.revokeObjectURL(url);
 		return filename;
+	},
+
+	submitFeedback(pagePath: string, message: string): Promise<{ received: boolean; detail: string }> {
+		return request('/feedback', {
+			method: 'POST',
+			body: JSON.stringify({ page: pagePath, message })
+		});
+	},
+
+	trySampleChapter(): Promise<{
+		project_id: string;
+		chapter_id: string;
+		version_id: string;
+		report_ready: boolean;
+	}> {
+		return request('/projects/sample', { method: 'POST' });
 	}
 };

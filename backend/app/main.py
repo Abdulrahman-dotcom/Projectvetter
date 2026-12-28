@@ -13,6 +13,7 @@ from app.api import (
     coach,
     config,
     exports,
+    feedback,
     health,
     profile,
     projects,
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(billing.router, prefix=API_PREFIX)
     app.include_router(submit.router, prefix=API_PREFIX)
     app.include_router(exports.router, prefix=API_PREFIX)
+    app.include_router(feedback.router, prefix=API_PREFIX)
 
     @app.exception_handler(Exception)
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

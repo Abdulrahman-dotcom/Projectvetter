@@ -8,7 +8,9 @@
 
 	type AvailabilityState = 'idle' | 'checking' | 'available' | 'taken' | 'error';
 
-	let mode = $state<'signin' | 'signup'>('signin');
+	let mode = $state<'signin' | 'signup'>(
+		page.url.searchParams.get('mode') === 'signup' ? 'signup' : 'signin'
+	);
 	let identifier = $state('');
 	let username = $state('');
 	let email = $state('');

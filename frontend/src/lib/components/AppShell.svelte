@@ -9,6 +9,7 @@
 	import { auth } from '$lib/stores/auth.svelte';
 	import BackendWakeBanner from './BackendWakeBanner.svelte';
 	import BottomTabBar from './BottomTabBar.svelte';
+	import FeedbackButton from './FeedbackButton.svelte';
 	import LaunchBanner from './LaunchBanner.svelte';
 	import OfflineBanner from './OfflineBanner.svelte';
 	import Sidebar from './Sidebar.svelte';
@@ -25,7 +26,8 @@
 	const readinessSummary = $derived(computeReadiness(readiness));
 
 	const AUTH_ROUTES = ['/login', '/forgot-password', '/reset-password'];
-	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname));
+	const isPublicLanding = $derived(page.url.pathname === '/' && auth.ready && !auth.isSignedIn);
+	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname) || isPublicLanding);
 
 	onMount(async () => {
 		initAnalytics();
@@ -83,6 +85,10 @@
 		<footer class="app-footer" aria-label="Legal links">
 			<span>ProjectVetter AI</span>
 			<nav class="footer-links" aria-label="Legal">
+				{#if auth.isSignedIn}
+					<FeedbackButton />
+					<span aria-hidden="true">·</span>
+				{/if}
 				<a href="/privacy">Privacy Policy</a>
 				<span aria-hidden="true">·</span>
 				<a href="/terms">Terms of Use</a>

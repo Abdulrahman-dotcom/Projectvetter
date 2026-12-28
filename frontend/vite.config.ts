@@ -32,7 +32,8 @@ export default defineConfig({
 			workbox: {
 				// Cache the app shell only. API responses (student work) are never cached by the SW.
 				globPatterns: ['client/**/*.{js,css,html,svg,png,woff2}'],
-				navigateFallback: '/'
+				navigateFallback: '/',
+				navigateFallbackDenylist: [/^\/api\//]
 			}
 		}),
 		svelteTesting()

@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { trackEvent } from '$lib/analytics';
 	import { api } from '$lib/api/client';
 	import type { Chapter, Profile, Project, ProjectReadiness, VettingReport } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import LandingPage from '$lib/components/LandingPage.svelte';
+	import OnboardingTour from '$lib/components/OnboardingTour.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import {
 		chapterProgressValue,
@@ -32,6 +35,25 @@
 	let displayReadinessPct = $state(0);
 	let downloadingPack = $state(false);
 	let downloadingReport = $state(false);
+	let tryingSample = $state(false);
+
+	async function handleTrySampleChapter() {
+		if (tryingSample) return;
+		tryingSample = true;
+		try {
+			const res = await api.trySampleChapter();
+			trackEvent('chapter_uploaded', { chapter_number: 1, file_type: 'docx' });
+			toast.show('Sample Chapter 1 reviewed by Dr. AI!', 'success');
+			await goto(`/chapters/${res.chapter_id}/results`);
+		} catch (err) {
+			toast.show(
+				err instanceof Error ? err.message : 'Could not load the sample chapter right now.',
+				'error'
+			);
+		} finally {
+			tryingSample = false;
+		}
+	}
 	let showConfetti = $state(false);
 
 	function timeGreeting(): string {
@@ -258,48 +280,7 @@
 	{#if !auth.ready}
 		<AsyncState status="loading" />
 	{:else if !auth.isSignedIn}
-		<div class="greeting-block fade-item" style="--stagger: 0">
-			<h1>{timeGreeting()}</h1>
-			<p class="subtitle">
-				Get each chapter of your final-year project reviewed by Dr. AI before it reaches your
-				supervisor.
-			</p>
-		</div>
-
-		<section class="hero-card fade-item" style="--stagger: 1" aria-labelledby="next-step-title">
-			<span class="chapter-pill">YOUR NEXT STEP</span>
-			<h2 id="next-step-title">Sign in to start your project</h2>
-			<p class="hero-desc">
-				Upload a chapter (.docx or .pdf), receive a clear score and concrete fixes, and polish your
-				draft with confidence before submitting to your lecturer.
-			</p>
-			<div class="hero-actions">
-				<a class="btn btn-primary" href="/login">
-					<span>Sign in to get started</span>
-					<Icon name="arrow-right" size={16} />
-				</a>
-			</div>
-		</section>
-
-		<section aria-labelledby="chapters-preview-title" class="chapters-section">
-			<div class="section-head">
-				<h2 id="chapters-preview-title">Your Chapters</h2>
-				<span class="section-meta">0 of 5 Ready</span>
-			</div>
-			<ol class="chapters-grid">
-				{#each PREVIEW_CHAPTERS as ch (ch.number)}
-					<li>
-						<a class="chapter-tile locked" href="/login" title={ch.title}>
-							<div class="tile-top">
-								<span class="tile-num">Ch {ch.number}</span>
-								<StatusBadge status="not_started" />
-							</div>
-							<strong class="tile-title" title={ch.title}>{ch.title}</strong>
-						</a>
-					</li>
-				{/each}
-			</ol>
-		</section>
+		<LandingPage />
 	{:else}
 		<AsyncState {status} {errorMessage} onretry={load}>
 			<div class="greeting-block fade-item" style="--stagger: 0">
@@ -307,19 +288,30 @@
 				<p class="subtitle">{summary.homeSubtitle}</p>
 			</div>
 
+			<OnboardingTour />
+
 			{#if !project}
 				<section class="hero-card fade-item" style="--stagger: 1" aria-labelledby="next-step-title">
 					<span class="chapter-pill">YOUR NEXT STEP</span>
 					<h2 id="next-step-title">Set up your project</h2>
 					<p class="hero-desc">
 						Tell us your project topic, school, and department so Dr. AI can tailor its feedback to
-						your academic requirements. It takes about two minutes.
+						your academic requirements. It takes about two minutes — or explore right away with a
+						built-in sample chapter.
 					</p>
 					<div class="hero-actions">
 						<a class="btn btn-primary" href="/setup">
 							<span>Set up project</span>
 							<Icon name="arrow-right" size={16} />
 						</a>
+						<button
+							type="button"
+							class="btn btn-secondary"
+							disabled={tryingSample}
+							onclick={handleTrySampleChapter}
+						>
+							<span>{tryingSample ? 'Preparing sample…' : 'Try with a sample chapter'}</span>
+						</button>
 					</div>
 				</section>
 

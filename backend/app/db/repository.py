@@ -167,6 +167,13 @@ class DataStore(Protocol):
         tokens: int = 0,
     ) -> CoachMessageResponse: ...
 
+    async def create_feedback(
+        self,
+        user: CurrentUser,
+        page: str,
+        message: str,
+    ) -> dict[str, Any]: ...
+
 
 class InMemoryDataStore:
     """In-memory repository used in tests and local dev when Supabase keys are unset."""
@@ -189,6 +196,7 @@ class InMemoryDataStore:
         self._reports: dict[str, VettingReportResponse] = {}
         self._report_cache_keys: dict[tuple[str, str, str, str], str] = {}
         self._coach_messages: dict[str, list[CoachMessageResponse]] = {}
+        self._feedback: list[dict[str, Any]] = []
 
     async def get_public_config(self) -> PublicConfigResponse:
         defaults = [
@@ -684,6 +692,22 @@ class InMemoryDataStore:
         )
         self._coach_messages.setdefault(chapter_id, []).append(msg)
         return msg
+
+    async def create_feedback(
+        self,
+        user: CurrentUser,
+        page: str,
+        message: str,
+    ) -> dict[str, Any]:
+        entry = {
+            "id": str(uuid.uuid4()),
+            "user_id": user.user_id,
+            "page": page,
+            "message": message,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        self._feedback.append(entry)
+        return entry
 
 
 class SupabaseDataStore:
@@ -1524,6 +1548,26 @@ class SupabaseDataStore:
                 },
             )
             return CoachMessageResponse.model_validate(self._check(res)[0])
+
+    async def create_feedback(
+        self,
+        user: CurrentUser,
+        page: str,
+        message: str,
+    ) -> dict[str, Any]:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/feedback",
+                headers=self._user_headers(user, {"Prefer": "return=minimal"}),
+                json={
+                    "user_id": user.user_id,
+                    "page": page,
+                    "message": message,
+                },
+            )
+            if res.status_code >= 400:
+                self._check(res)
+            return {"status": "received"}
 
 
 _in_memory_store = InMemoryDataStore()
