@@ -6,6 +6,7 @@
 	import type { ProjectReadiness, UserEntitlements } from '$lib/api/types';
 	import { computeReadiness } from '$lib/readiness';
 	import { auth } from '$lib/stores/auth.svelte';
+	import BackendWakeBanner from './BackendWakeBanner.svelte';
 	import BottomTabBar from './BottomTabBar.svelte';
 	import LaunchBanner from './LaunchBanner.svelte';
 	import OfflineBanner from './OfflineBanner.svelte';
@@ -65,6 +66,7 @@
 	{/if}
 	<div class="main-col">
 		<OfflineBanner />
+		<BackendWakeBanner />
 		<TopBar summary={readinessSummary} {isAuthRoute} />
 		{#if configLoaded && !isAuthRoute}
 			<LaunchBanner {paymentsEnabled} {freePeriodEndsAt} />

@@ -70,6 +70,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+	checkHealth: async (timeoutMs = 10000): Promise<{ status: string; environment: string; version: string }> => {
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), timeoutMs);
+		try {
+			const res = await fetch(`${API_BASE}/health`, {
+				method: 'GET',
+				signal: controller.signal
+			});
+			if (!res.ok) {
+				throw new ApiError(res.status, 'Server is still starting up.');
+			}
+			return (await res.json()) as { status: string; environment: string; version: string };
+		} catch (err) {
+			if (err instanceof ApiError) throw err;
+			throw new ApiError(0, 'Server is waking up or unreachable.');
+		} finally {
+			clearTimeout(timer);
+		}
+	},
+
 	getPublicConfig: () => request<PublicConfig>('/config/public'),
 
 	checkUsernameAvailable: (username: string) =>

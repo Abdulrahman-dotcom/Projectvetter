@@ -1,66 +1,122 @@
 # ProjectVetter AI
 
-An **AI pre-supervisor** for final-year university students. A student uploads each project chapter, and **Dr. AI** reviews it against academic standards. It returns a score, a prioritised list of issues and concrete fixes, so the chapter is in better shape before it reaches the human supervisor.
+An **AI pre-supervisor** for Nigerian final-year university students. A student uploads each project chapter (`.docx` or `.pdf`), and **Dr. AI** reviews it against academic standards, returning a score, prioritised notes, concrete fixes, and exportable defense preparation materials before the work goes to a human supervisor.
 
-> Status: **MVP complete (Phases 0–5 built & verified)**. See [docs/PROGRESS.md](docs/PROGRESS.md).
-
-## Repository layout
+## Repository Layout
 
 ```
-backend/    FastAPI API (+ background worker from Phase 2)   Python 3.12
-frontend/   SvelteKit SPA, installable PWA                     Node 22+
-supabase/   SQL migrations (tables, RLS, storage bucket) + seed
-scripts/    Dev utilities (e.g. make_icons.py)
-docs/       PROGRESS.md (where we are), DECISIONS.md (why)
-.github/    CI: lint, type-check, unit + e2e tests
+backend/    FastAPI API (Python 3.12, Pydantic v2, ReportLab, python-pptx, python-docx)
+frontend/   SvelteKit 2 + Svelte 5 + Vite 6 SPA / installable PWA (Node 22+)
+supabase/   Numbered SQL migrations (tables, RLS policies, Storage bucket, RPCs)
+scripts/    Dev utilities (e.g. icon generation)
+docs/       PROGRESS.md, DECISIONS.md
+vercel.json Vercel Services deployment config (frontend static + backend FastAPI)
 ```
 
-Formatting (the Formatly engine) is a **separate service** in `../formatly`. This repo will only call its HTTP API, behind a feature flag (Phase 5).
+---
 
-## Running locally (Windows PowerShell)
+## Local Setup
 
-### Backend
+### 1. Backend (FastAPI)
 
 ```powershell
 cd backend
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
-copy ..\.env.example .env      # then fill in values as phases need them
+copy ..\.env.example .env      # Fill in your values locally. NEVER commit .env.
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
-# http://localhost:8000/api/v1/health    http://localhost:8000/api/v1/docs
 ```
 
-Checks:
+Health & API docs:
+- `GET http://localhost:8000/health` and `GET http://localhost:8000/api/v1/health`
+- `http://localhost:8000/api/v1/docs` (disabled in `production`)
 
-```powershell
-.venv\Scripts\python.exe -m pytest
-.venv\Scripts\python.exe -m ruff check . ; .venv\Scripts\python.exe -m ruff format --check . ; .venv\Scripts\python.exe -m mypy app
-```
-
-### Frontend
+### 2. Frontend (SvelteKit + Vite)
 
 ```powershell
 cd frontend
 npm install
-npm run dev          # http://localhost:5173
+npm run dev                    # http://localhost:5173
 ```
 
-Checks:
+---
 
+## Environment Variables (Names Only)
+
+Never commit `.env`, `.env.local`, service-role keys, or API keys.
+
+### Backend (`backend/.env` & Vercel Backend Environment)
+| Variable | Required | Purpose |
+| :--- | :--- | :--- |
+| `ENVIRONMENT` | Yes | `local`, `test`, `staging`, or `production` |
+| `LOG_LEVEL` | No | Logging verbosity (`INFO` default) |
+| `CORS_ORIGINS` | Yes | Comma-separated allowed frontend origins |
+| `SUPABASE_URL` | Yes (prod) | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Yes (prod) | Supabase publishable/anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Recommended (prod) | Server-only key for `app_config` reads and full account deletion (`auth.users`). Never expose to the browser. |
+| `SUPABASE_JWT_SECRET` | Optional | Legacy HS256 JWT secret (JWKS is used by default) |
+| `STORAGE_BUCKET` | No | Private Storage bucket name (default `chapters`) |
+| `LLM_PROVIDER` | No | `fake` (default when no key) or `gemini` |
+| `LLM_API_KEY` | For live AI | Server-only Gemini API key |
+| `LLM_MODEL` | No | Model name (default `gemini-2.5-flash`) |
+| `PAYSTACK_SECRET_KEY` | Future | Server-only Paystack secret key (when payments enabled) |
+| `PAYSTACK_PUBLIC_KEY` | Future | Paystack public key |
+| `FRONTEND_URL` | No | Public frontend base URL |
+| `FORMATLY_API_URL` | Optional | External Formatly formatting service URL |
+
+### Frontend (`frontend/.env` & Vercel Frontend Environment — Public Only)
+| Variable | Required | Purpose |
+| :--- | :--- | :--- |
+| `PUBLIC_API_URL` | Yes | Backend API base URL (e.g. `/api/v1` on Vercel, `http://localhost:8000/api/v1` locally) |
+| `PUBLIC_SUPABASE_URL` | Yes (prod) | Public Supabase project URL |
+| `PUBLIC_SUPABASE_ANON_KEY` | Yes (prod) | Public Supabase publishable/anon key |
+
+---
+
+## Run, Build, Lint & Test Commands
+
+### Backend (`cd backend`)
 ```powershell
-npm run lint         # eslint + "no hard-coded colours" token check
-npm run check        # svelte-check / TypeScript
-npm test             # Vitest component tests
-npx playwright install chromium   # first time only
-npm run test:e2e     # Playwright, mobile (Pixel 7) + desktop
+.venv\Scripts\python.exe -m pytest -v
+.venv\Scripts\ruff.exe check app tests
+.venv\Scripts\mypy.exe app
 ```
 
-## Design system
+### Frontend (`cd frontend`)
+```powershell
+npm run lint        # ESLint + design-token check (tokens.css only)
+npm run check       # svelte-kit sync && svelte-check
+npm test -- --run   # Vitest unit/component tests
+npm run build       # Production static + PWA build
+npm run test:e2e    # Playwright E2E suite (requires `npx playwright install chromium`)
+```
 
-All colours, type, spacing, radii and shadows live in [`frontend/src/lib/styles/tokens.css`](frontend/src/lib/styles/tokens.css). Components must use `var(--…)` tokens. `npm run lint` fails if a hex/rgb/hsl colour appears anywhere else.
+---
 
-Navigation: **bottom tab bar** on mobile (< 768px) and a **left sidebar** on desktop, with the same five items: Home · Chapters · Dr. AI · Submit · Profile. Multi-step flows use `FlowHeader` (back arrow + step indicator). Every screen uses `AsyncState` for its loading / empty / error / slow-network states.
+## Deployment Notes (Vercel + Supabase)
 
-## Configuration
+- `vercel.json` deploys both services under one origin: `/api/*` routes to the FastAPI backend (`backend/app/main.py`) and all other routes serve the static SvelteKit SPA from `frontend/build`.
+- All PDF (`reportlab`), PPTX (`python-pptx`), and DOCX (`python-docx`) export dependencies are pure Python — no extra OS system packages are needed on Vercel.
+- On free/serverless hosts, the backend may cold-start after idle periods. The frontend pings `/api/v1/health` and displays a friendly **"Waking up the server, one moment…"** banner with a **Retry** button rather than a blank screen.
 
-Infrastructure settings come from environment variables (see [`.env.example`](.env.example)). **Business values** (prices, limits, the 75% ready threshold, free-launch end date, feature flags) live in the database (`app_config`, `plans`, `plan_limits`, added in Phase 1/4), so they can be changed without a redeploy.
+---
+
+## Backing Up Supabase Before Running Migrations
+
+Always take a backup before applying schema changes:
+
+1. **Postgres Database Backup (Supabase Dashboard)**
+   - Go to **Supabase Dashboard → Database → Backups**.
+   - On Pro plans, click **Download** on the latest daily backup (or verify Point-in-Time Recovery is active).
+   - On Free plans (where scheduled downloads are unavailable), export a logical SQL dump locally using the Supabase CLI or `pg_dump` with your connection string from **Project Settings → Database**:
+     ```powershell
+     # Using Supabase CLI (never commit the dump file!)
+     supabase db dump --linked -f backup_schema.sql
+     supabase db dump --linked --data-only -f backup_data.sql
+     ```
+2. **Storage Bucket Backup (`chapters`)**
+   - Go to **Supabase Dashboard → Storage → `chapters`**.
+   - Download important files manually or archive them with a service-role script into an encrypted local folder (never inside this Git repository).
+3. **Verify & Restore**
+   - Keep backups outside the repo (and never commit `.sql` dumps containing user data).
+   - To restore a logical dump to a staging/recovery database: `psql "<connection-string>" -f backup_schema.sql` followed by `backup_data.sql`.
