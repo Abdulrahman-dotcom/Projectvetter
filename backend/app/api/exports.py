@@ -21,6 +21,7 @@ from app.services.exports import (
     generate_questions_pdf,
     generate_readiness_pdf,
 )
+from app.services.rate_limit import export_rate_limiter
 
 router = APIRouter(tags=["exports"])
 
@@ -90,6 +91,7 @@ async def _load_owned_project_context(
     project_id: str,
     store: DataStore,
 ) -> tuple[str | None, ProjectResponse, dict[str, VettingReportResponse | None], int]:
+    export_rate_limiter.check(f"export:{user.user_id}")
     project = await store.get_current_project(user)
     if project is None or project.id != project_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")

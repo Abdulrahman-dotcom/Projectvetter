@@ -11,6 +11,7 @@ from app.schemas.coach import (
 from app.services.billing_store import BillingStore, get_billing_store
 from app.services.coach import build_suggested_prompts, generate_coach_reply
 from app.services.entitlements import enforce_entitlement
+from app.services.rate_limit import coach_rate_limiter
 
 router = APIRouter(prefix="/coach", tags=["coach"])
 
@@ -21,6 +22,7 @@ async def get_coach_thread(
     user: CurrentUser = Depends(get_current_user),  # noqa: B008
     store: DataStore = Depends(get_data_store),  # noqa: B008
 ) -> CoachThreadResponse:
+    coach_rate_limiter.check(f"coach:{user.user_id}")
     chapter = await store.get_chapter(user, chapter_id)
     report = await store.get_latest_report(user, chapter_id)
     messages = await store.list_coach_messages(user, chapter_id)
@@ -47,6 +49,7 @@ async def post_coach_message(
     store: DataStore = Depends(get_data_store),  # noqa: B008
     billing: BillingStore = Depends(get_billing_store),  # noqa: B008
 ) -> CoachReplyResponse:
+    coach_rate_limiter.check(f"coach:{user.user_id}")
     chapter = await store.get_chapter(user, chapter_id)
     enforce_entitlement(user=user, action="coach_message", billing=billing, chapter_id=chapter_id)
     project = await store.get_current_project(user)
