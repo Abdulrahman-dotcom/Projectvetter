@@ -3,6 +3,7 @@
 	import { api, ApiError } from '$lib/api/client';
 	import type { Chapter, IssueSeverity, VettingReport } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
+	import ExportMenu, { type ExportOption } from '$lib/components/ExportMenu.svelte';
 	import FlowHeader from '$lib/components/FlowHeader.svelte';
 	import SeverityBadge from '$lib/components/SeverityBadge.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
@@ -87,6 +88,33 @@
 		report !== null && report.overall_score < report.ready_score_threshold
 	);
 	const comparison = $derived(report?.comparison ?? null);
+
+	const chapterExportOptions = $derived.by<ExportOption[]>(() => {
+		if (!chapter) return [];
+		const user = auth.session?.username || 'student';
+		return [
+			{
+				id: 'chapter-pdf',
+				label: 'Download review report',
+				hint: 'PDF (.pdf)',
+				path: `/chapters/${chapter.id}/export/report.pdf`,
+				fallbackFilename: `ProjectVetter_${user}_Chapter${chapter.number}Review.pdf`
+			},
+			{
+				id: 'chapter-docx',
+				label: 'Download review report',
+				hint: 'Word (.docx)',
+				path: `/chapters/${chapter.id}/export/report.docx`,
+				fallbackFilename: `ProjectVetter_${user}_Chapter${chapter.number}Review.docx`
+			},
+			{
+				id: 'print',
+				label: 'Print report',
+				hint: 'Clean print layout',
+				action: 'print'
+			}
+		];
+	});
 
 	async function handleMarkReady(acknowledge: boolean) {
 		if (!chapter) return;
@@ -174,6 +202,7 @@
 				<div class="score-actions">
 					<a class="btn btn-primary" href={`/chapters/${chapter.id}/upload`}>Upload revised draft</a>
 					<a class="btn btn-secondary" href={`/coach?chapter=${chapter.id}`}>Ask Dr. AI</a>
+					<ExportMenu options={chapterExportOptions} label="Export" />
 					{#if chapter.status !== 'ready'}
 						{#if belowThreshold}
 							<button

@@ -332,3 +332,19 @@ a {
 		scroll-behavior: auto !important;
 	}
 }
+
+@media print {
+	body {
+		background: var(--color-surface);
+		color: var(--color-text);
+	}
+	.btn,
+	.toast-host,
+	.no-print {
+		display: none !important;
+	}
+	.card {
+		box-shadow: none !important;
+		break-inside: avoid;
+	}
+}

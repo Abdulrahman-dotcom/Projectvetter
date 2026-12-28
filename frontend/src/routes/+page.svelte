@@ -1,9 +1,16 @@
 <script lang="ts">
 	import { api } from '$lib/api/client';
-	import type { Chapter, Profile, Project, VettingReport } from '$lib/api/types';
+	import type { Chapter, Profile, Project, ProjectReadiness, VettingReport } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import StatusBadge from '$lib/components/StatusBadge.svelte';
+	import {
+		chapterProgressValue,
+		computeReadiness,
+		isChapterInProgress
+	} from '$lib/readiness';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 
 	const PREVIEW_CHAPTERS = [
 		{ number: 1, title: 'Introduction' },
@@ -15,12 +22,16 @@
 
 	let status = $state<AsyncStatus>('loading');
 	let project = $state<Project | null>(null);
+	let readiness = $state<ProjectReadiness | null>(null);
 	let profile = $state<Profile | null>(null);
 	let activeReport = $state<VettingReport | null>(null);
 	let tipDismissed = $state(false);
 	let tipStriking = $state(false);
 	let errorMessage = $state('');
 	let displayReadinessPct = $state(0);
+	let downloadingPack = $state(false);
+	let downloadingReport = $state(false);
+	let showConfetti = $state(false);
 
 	function timeGreeting(): string {
 		const hour = new Date().getHours();
@@ -44,21 +55,17 @@
 		greetingName ? `${timeGreeting()}, ${greetingName}` : timeGreeting()
 	);
 
-	const readyCount = $derived(
-		project ? project.chapters.filter((c) => c.status === 'ready').length : 0
+	const summary = $derived(computeReadiness(readiness, project?.chapters));
+	const nextChapter = $derived<Chapter | null>(
+		project
+			? (project.chapters.find((c) => c.id === summary.nextChapter?.id) ??
+					project.chapters.find((c) => c.status !== 'ready') ??
+					null)
+			: null
 	);
 
-	const totalChapters = $derived(project?.chapters.length ?? 5);
-	const allReady = $derived(project !== null && totalChapters > 0 && readyCount === totalChapters);
-
-	const readinessPct = $derived.by(() => {
-		if (!project || project.chapters.length === 0) return 0;
-		const sum = project.chapters.reduce((acc, ch) => acc + chapterProgress(ch), 0);
-		return Math.round(sum / project.chapters.length);
-	});
-
 	$effect(() => {
-		const target = readinessPct;
+		const target = summary.readinessPct;
 		if (typeof window === 'undefined') {
 			displayReadinessPct = target;
 			return;
@@ -85,36 +92,24 @@
 		return () => cancelAnimationFrame(raf);
 	});
 
-	const nextChapter = $derived<Chapter | null>(
-		project ? (project.chapters.find((c) => c.status !== 'ready') ?? null) : null
-	);
-
-	const dynamicSubtitle = $derived.by(() => {
-		if (!project) return "Let's set up your project";
-		if (allReady) return "You're ready for your defense";
-		if (nextChapter) {
-			if (nextChapter.status === 'needs_fixes') {
-				const count =
-					activeReport && activeReport.chapter_id === nextChapter.id
-						? activeReport.issues.length
-						: 0;
-				if (count > 0) {
-					return `Chapter ${nextChapter.number} has ${count} ${count === 1 ? 'note' : 'notes'} waiting`;
-				}
-				return `Chapter ${nextChapter.number} has notes waiting`;
-			}
-			if (nextChapter.status === 'vetting') {
-				return `Dr. AI is reviewing Chapter ${nextChapter.number}`;
-			}
-			if (nextChapter.status === 'uploaded') {
-				return `Chapter ${nextChapter.number} is uploaded and ready for review`;
-			}
-			if (readyCount > 0) {
-				return `${readyCount} of ${totalChapters} chapters ready — up next: Chapter ${nextChapter.number}`;
-			}
-			return `Start by uploading Chapter ${nextChapter.number}: ${nextChapter.title}`;
+	// One-time lightweight confetti the first time defense-ready state appears for this project.
+	$effect(() => {
+		if (!summary.isDefenseReady || !project || typeof window === 'undefined') {
+			showConfetti = false;
+			return;
 		}
-		return project.topic;
+		const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+		const key = `pv_celebrated_${project.id}`;
+		if (reduced || window.sessionStorage.getItem(key)) {
+			showConfetti = false;
+			return;
+		}
+		window.sessionStorage.setItem(key, '1');
+		showConfetti = true;
+		const t = window.setTimeout(() => {
+			showConfetti = false;
+		}, 450);
+		return () => window.clearTimeout(t);
 	});
 
 	function handleMarkTipDone() {
@@ -127,30 +122,12 @@
 	}
 
 	function chapterProgress(ch: Chapter): number {
-		if (ch.status === 'ready') return 100;
-		if (ch.status === 'needs_fixes') {
-			if (activeReport && activeReport.chapter_id === ch.id) {
-				return Math.max(15, Math.min(95, activeReport.overall_score));
-			}
-			return 55;
-		}
-		if (ch.status === 'vetting') return 40;
-		if (ch.status === 'uploaded') return 30;
-		return 0;
-	}
-
-	function chapterShortStatus(ch: Chapter): string {
-		if (ch.status === 'ready') return 'Ready';
-		if (ch.status === 'needs_fixes') {
-			if (activeReport && activeReport.chapter_id === ch.id && activeReport.issues.length > 0) {
-				return `Needs ${activeReport.issues.length} ${activeReport.issues.length === 1 ? 'Fix' : 'Fixes'}`;
-			}
-			return 'Needs fixes';
-		}
-		if (ch.status === 'vetting') return 'Reviewing…';
-		if (ch.status === 'uploaded') return 'Pending Review';
-		if (nextChapter && ch.id === nextChapter.id) return 'Ready to upload';
-		return 'Up Next';
+		const readinessItem = readiness?.chapters.find((item) => item.id === ch.id);
+		const reportScore = activeReport && activeReport.chapter_id === ch.id ? activeReport.overall_score : null;
+		return chapterProgressValue(
+			{ status: ch.status, latest_score: readinessItem?.latest_score ?? null },
+			reportScore
+		);
 	}
 
 	function chapterHref(ch: Chapter): string {
@@ -164,6 +141,7 @@
 		if (!auth.ready) return;
 		if (!auth.isSignedIn) {
 			project = null;
+			readiness = null;
 			profile = null;
 			activeReport = null;
 			status = 'empty';
@@ -181,9 +159,14 @@
 			activeReport = null;
 			tipDismissed = false;
 
-			const focus = proj?.chapters.find((c) => c.status !== 'ready') ?? proj?.chapters[0] ?? null;
-			if (focus && (focus.status === 'needs_fixes' || focus.status === 'ready')) {
-				activeReport = await api.getLatestReport(focus.id).catch(() => null);
+			if (proj) {
+				readiness = await api.getProjectReadiness(proj.id).catch(() => null);
+				const focus = proj.chapters.find((c) => c.status !== 'ready') ?? proj.chapters[0] ?? null;
+				if (focus && (focus.status === 'needs_fixes' || focus.status === 'ready')) {
+					activeReport = await api.getLatestReport(focus.id).catch(() => null);
+				}
+			} else {
+				readiness = null;
 			}
 			status = 'ready';
 		} catch (err) {
@@ -199,16 +182,68 @@
 		}
 	});
 
-	const coachTip = $derived.by(() => {
-		if (activeReport && activeReport.issues.length > 0) {
-			const top = activeReport.issues[0];
-			return `Hey! One quick thing to strengthen in Chapter ${nextChapter?.number ?? 1} — ${top.suggested_fix}`;
+	const coachNote = $derived.by(() => {
+		if (summary.isDefenseReady) {
+			return null; // Explicit "No open notes" state
+		}
+		if (summary.nextOpenNote) {
+			return {
+				chapterId: summary.nextOpenNote.chapterId,
+				text: `Chapter ${summary.nextOpenNote.chapterNumber}: ${summary.nextOpenNote.note}`
+			};
+		}
+		if (activeReport && activeReport.issues.length > 0 && nextChapter) {
+			return {
+				chapterId: nextChapter.id,
+				text: `Chapter ${nextChapter.number}: ${activeReport.issues[0].suggested_fix}`
+			};
 		}
 		if (nextChapter) {
-			return `Ready when you are! Upload your Chapter ${nextChapter.number} (.docx or .pdf) draft and I'll check it against your department's academic standards before your supervisor sees it.`;
+			return {
+				chapterId: nextChapter.id,
+				text: `Ready when you are! Upload your Chapter ${nextChapter.number} (.docx or .pdf) draft and I'll review it against academic standards.`
+			};
 		}
-		return 'All five chapters are marked ready! Head to Defense Prep to review your Final Submission checklist.';
+		return null;
 	});
+
+	async function handleBuildDefensePack() {
+		if (!project || downloadingPack) return;
+		downloadingPack = true;
+		try {
+			const file = await api.downloadExport(
+				`/projects/${project.id}/export/all.zip`,
+				`ProjectVetter_${profile?.username || 'student'}_DefensePack.zip`
+			);
+			toast.show(`Defense pack ready: ${file}`, 'success');
+		} catch (err) {
+			toast.show(
+				err instanceof Error ? err.message : 'Could not build your defense pack right now.',
+				'error'
+			);
+		} finally {
+			downloadingPack = false;
+		}
+	}
+
+	async function handleDownloadReadinessReport() {
+		if (!project || downloadingReport) return;
+		downloadingReport = true;
+		try {
+			const file = await api.downloadExport(
+				`/projects/${project.id}/export/readiness.pdf`,
+				`ProjectVetter_${profile?.username || 'student'}_ReadinessReport.pdf`
+			);
+			toast.show(`Downloaded ${file}`, 'success');
+		} catch (err) {
+			toast.show(
+				err instanceof Error ? err.message : 'Could not download readiness report right now.',
+				'error'
+			);
+		} finally {
+			downloadingReport = false;
+		}
+	}
 </script>
 
 <svelte:head><title>Overview · ProjectVetter AI</title></svelte:head>
@@ -248,23 +283,12 @@
 			<ol class="chapters-grid">
 				{#each PREVIEW_CHAPTERS as ch (ch.number)}
 					<li>
-						<a class="chapter-tile locked" href="/login">
-							<div class="tile-left">
-								<span class="status-dot not_started" aria-hidden="true"></span>
-								<div class="tile-text">
-									<span class="tile-num">Ch {ch.number}</span>
-									<strong class="tile-title">{ch.title}</strong>
-									<span class="tile-status-inline not_started">Sign in to start</span>
-								</div>
+						<a class="chapter-tile locked" href="/login" title={ch.title}>
+							<div class="tile-top">
+								<span class="tile-num">Ch {ch.number}</span>
+								<StatusBadge status="not_started" />
 							</div>
-							<div class="tile-right">
-								<div class="tile-meta-row">
-									<span class="tile-status-pill not_started">Up next</span>
-								</div>
-								<div class="tile-bar" aria-hidden="true">
-									<span class="tile-bar-fill" style="width: 0%"></span>
-								</div>
-							</div>
+							<strong class="tile-title" title={ch.title}>{ch.title}</strong>
 						</a>
 					</li>
 				{/each}
@@ -274,7 +298,7 @@
 		<AsyncState {status} {errorMessage} onretry={load}>
 			<div class="greeting-block fade-item" style="--stagger: 0">
 				<h1>{greetingHeading}</h1>
-				<p class="subtitle">{dynamicSubtitle}</p>
+				<p class="subtitle">{summary.homeSubtitle}</p>
 			</div>
 
 			{#if !project}
@@ -301,23 +325,12 @@
 					<ol class="chapters-grid">
 						{#each PREVIEW_CHAPTERS as ch (ch.number)}
 							<li>
-								<a class="chapter-tile locked" href="/setup">
-									<div class="tile-left">
-										<span class="status-dot not_started" aria-hidden="true"></span>
-										<div class="tile-text">
-											<span class="tile-num">Ch {ch.number}</span>
-											<strong class="tile-title">{ch.title}</strong>
-											<span class="tile-status-inline not_started">Up next</span>
-										</div>
+								<a class="chapter-tile locked" href="/setup" title={ch.title}>
+									<div class="tile-top">
+										<span class="tile-num">Ch {ch.number}</span>
+										<StatusBadge status="not_started" />
 									</div>
-									<div class="tile-right">
-										<div class="tile-meta-row">
-											<span class="tile-status-pill not_started">Up next</span>
-										</div>
-										<div class="tile-bar" aria-hidden="true">
-											<span class="tile-bar-fill" style="width: 0%"></span>
-										</div>
-									</div>
+									<strong class="tile-title" title={ch.title}>{ch.title}</strong>
 								</a>
 							</li>
 						{/each}
@@ -327,8 +340,90 @@
 				<div class="dashboard-grid">
 					<div class="hero-area fade-item" style="--stagger: 1">
 						<p class="col-label">Your Next Step</p>
-						<section class={['hero-card', { 'hero-celebrate': allReady }]} aria-labelledby="next-step-title">
-							{#if nextChapter}
+
+						{#if summary.isDefenseReady}
+							<section
+								class="hero-card hero-defense-ready"
+								aria-labelledby="next-step-title"
+							>
+								{#if showConfetti}
+									<div class="celebration-burst" aria-hidden="true">
+										<span class="spark s1"></span>
+										<span class="spark s2"></span>
+										<span class="spark s3"></span>
+										<span class="spark s4"></span>
+										<span class="spark s5"></span>
+										<span class="spark s6"></span>
+									</div>
+								{/if}
+
+								<div class="defense-head">
+									<span class="defense-icon" aria-hidden="true">
+										<Icon name="cap" size={22} />
+									</span>
+									<span class="defense-pill">ALL 5 CHAPTERS APPROVED</span>
+								</div>
+
+								<h2 id="next-step-title">You're ready for your defense</h2>
+								<p class="defense-desc">
+									Every chapter is approved with zero open review notes. Build your complete defense
+									pack in one click:
+								</p>
+
+								<ul class="defense-includes">
+									<li>Defense slides outline (.pptx)</li>
+									<li>15 mock panel questions (.pdf &amp; .docx)</li>
+									<li>Final readiness checklist (.pdf)</li>
+								</ul>
+
+								<div class="hero-actions">
+									<button
+										type="button"
+										class="btn btn-defense-primary"
+										disabled={downloadingPack}
+										onclick={handleBuildDefensePack}
+									>
+										<Icon name="download" size={16} />
+										<span>{downloadingPack ? 'Building defense pack…' : 'Build my defense pack'}</span>
+									</button>
+									<button
+										type="button"
+										class="btn btn-defense-secondary"
+										disabled={downloadingReport}
+										onclick={handleDownloadReadinessReport}
+									>
+										<span>{downloadingReport ? 'Downloading…' : 'Download readiness report'}</span>
+									</button>
+								</div>
+							</section>
+						{:else if summary.allChaptersApproved && summary.openNotesCount > 0}
+							<section class="hero-card" aria-labelledby="next-step-title">
+								<span class="chapter-pill">ALMOST THERE</span>
+								<h2 id="next-step-title">
+									Almost there: {summary.openNotesCount} open
+									{summary.openNotesCount === 1 ? 'note' : 'notes'}
+								</h2>
+								<p class="hero-desc">
+									All five chapters are marked ready, but there are still unresolved review notes to
+									clear before you are fully defense-ready.
+								</p>
+								<div class="hero-actions">
+									<a
+										class="btn btn-primary"
+										href={summary.nextOpenNote
+											? `/chapters/${summary.nextOpenNote.chapterId}/results`
+											: '/defense-prep'}
+									>
+										<span>Review open notes</span>
+										<Icon name="arrow-right" size={16} />
+									</a>
+									<a class="btn btn-secondary" href="/defense-prep">
+										<span>Open Defense Prep</span>
+									</a>
+								</div>
+							</section>
+						{:else if nextChapter}
+							<section class="hero-card" aria-labelledby="next-step-title">
 								<span class="chapter-pill">
 									CHAPTER {nextChapter.number}: {nextChapter.title.toUpperCase()}
 								</span>
@@ -345,7 +440,7 @@
 									{#if nextChapter.status === 'needs_fixes' && activeReport}
 										Your draft has {activeReport.issues.length}
 										{activeReport.issues.length === 1 ? 'note' : 'quick notes'} from Dr. AI before
-										it's ready for your supervisor. You're doing great — almost there.
+										it's ready for your supervisor.
 									{:else if nextChapter.status === 'not_started'}
 										Upload your Word (.docx) or PDF draft so Dr. AI can score it against academic
 										standards and highlight concrete improvements.
@@ -376,61 +471,55 @@
 								<p class="hero-footnote">
 									Recommended ready score: 75% · Stored privately under your account
 								</p>
-							{:else}
-								<div class="celebration-burst" aria-hidden="true">
-									<span class="spark s1"></span>
-									<span class="spark s2"></span>
-									<span class="spark s3"></span>
-									<span class="spark s4"></span>
-									<span class="spark s5"></span>
-									<span class="spark s6"></span>
-								</div>
-								<span class="chapter-pill pill-ready">ALL 5 CHAPTERS READY</span>
-								<h2 id="next-step-title">Your project is ready for Defense Prep</h2>
-								<p class="hero-desc">
-									Every chapter is marked ready. Open Defense Prep to review your final readiness
-									checklist.
-								</p>
-								<div class="hero-actions">
-									<a class="btn btn-primary" href="/defense-prep">
-										<span>Open Defense Prep</span>
-										<Icon name="arrow-right" size={16} />
-									</a>
-								</div>
-							{/if}
-						</section>
+							</section>
+						{/if}
 					</div>
 
 					<aside class="coach-col fade-item" style="--stagger: 2" aria-label="Dr. AI Coach spotlight">
+						<p class="col-label">AI Coach</p>
 						<section class="card coach-card">
 							<div class="coach-head">
 								<span class="coach-icon"><Icon name="coach" size={20} /></span>
-								<strong>AI Coach · Dr. AI</strong>
+								<strong>Dr. AI</strong>
 								<span class="coach-mode">
 									<Icon name="sparkle" size={12} />
 									<span>Academic Coach</span>
 								</span>
 							</div>
 
-							{#if tipDismissed}
+							{#if summary.isDefenseReady || coachNote === null}
+								<div class="coach-bubble coach-clear coach-note-in">
+									<strong>No open notes</strong>
+									<p>
+										All chapters are approved and every review note is cleared. Ask Dr. AI to
+										rehearse defense questions anytime.
+									</p>
+								</div>
+								<div class="coach-actions">
+									<a class="btn btn-primary coach-btn" href="/defense-prep">
+										<span>Open Defense Prep</span>
+										<Icon name="arrow-right" size={16} />
+									</a>
+								</div>
+							{:else if tipDismissed}
 								<div class="coach-bubble coach-note-in">
 									<p>Nice work! Open Dr. AI anytime you want step-by-step help on a section.</p>
 								</div>
+								<div class="coach-actions">
+									<a class="btn btn-primary coach-btn" href={`/coach?chapter=${coachNote.chapterId}`}>
+										<span>Open Dr. AI</span>
+										<Icon name="arrow-right" size={16} />
+									</a>
+								</div>
 							{:else}
 								<div class={['coach-bubble', 'coach-note-in', { 'tip-striking': tipStriking }]}>
-									<p>{coachTip}</p>
+									<p>{coachNote.text}</p>
 								</div>
-							{/if}
-
-							<div class="coach-actions">
-								<a
-									class="btn btn-primary coach-btn"
-									href={nextChapter ? `/coach?chapter=${nextChapter.id}` : '/coach'}
-								>
-									<span>Show me how</span>
-									<Icon name="arrow-right" size={16} />
-								</a>
-								{#if !tipDismissed}
+								<div class="coach-actions">
+									<a class="btn btn-primary coach-btn" href={`/coach?chapter=${coachNote.chapterId}`}>
+										<span>Show me how</span>
+										<Icon name="arrow-right" size={16} />
+									</a>
 									<button
 										type="button"
 										class="btn btn-ghost coach-btn"
@@ -439,8 +528,8 @@
 									>
 										Mark done
 									</button>
-								{/if}
-							</div>
+								</div>
+							{/if}
 						</section>
 					</aside>
 
@@ -448,44 +537,27 @@
 						<div class="section-head">
 							<h2 id="chapters-title">Your Chapters</h2>
 							<span class="section-meta">
-								{readyCount} of {project.chapters.length} Ready · {displayReadinessPct}%
+								{summary.readyCount} of {summary.totalChapters} Ready · {displayReadinessPct}%
 							</span>
 						</div>
 
 						<ol class="chapters-grid">
 							{#each project.chapters as ch, idx (ch.id)}
 								<li class="fade-item" style={`--stagger: ${idx + 2}`}>
-									<a class="chapter-tile" href={chapterHref(ch)}>
-										<div class="tile-left">
-											<span class={['status-dot', ch.status]} aria-hidden="true">
-												{#if ch.status === 'ready'}
-													<Icon name="check" size={13} />
-												{/if}
-											</span>
-											<div class="tile-text">
-												<span class="tile-num">Ch {ch.number}</span>
-												<strong class="tile-title">{ch.title}</strong>
-												<span class={['tile-status-inline', ch.status]}>
-													{chapterShortStatus(ch)}
-												</span>
-											</div>
+									<a class="chapter-tile" href={chapterHref(ch)} title={ch.title}>
+										<div class="tile-top">
+											<span class="tile-num">Ch {ch.number}</span>
+											<StatusBadge status={ch.status} />
 										</div>
-										<div class="tile-right">
-											<div class="tile-meta-row">
-												<span class={['tile-status-pill', ch.status]}>
-													{chapterShortStatus(ch)}
-												</span>
-												{#if chapterProgress(ch) > 0}
-													<span class="tile-pct">{chapterProgress(ch)}%</span>
-												{/if}
+										<strong class="tile-title" title={ch.title}>{ch.title}</strong>
+										{#if isChapterInProgress(ch.status)}
+											<div class="tile-progress">
+												<div class="tile-bar" aria-hidden="true">
+													<span class="tile-bar-fill" style={`width: ${chapterProgress(ch)}%`}></span>
+												</div>
+												<span class="tile-pct">{chapterProgress(ch)}%</span>
 											</div>
-											<div class="tile-bar" aria-hidden="true">
-												<span
-													class={['tile-bar-fill', ch.status]}
-													style={`width: ${chapterProgress(ch)}%`}
-												></span>
-											</div>
-										</div>
+										{/if}
 									</a>
 								</li>
 							{/each}
@@ -500,6 +572,7 @@
 <style>
 	.home-container {
 		width: 100%;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-5);
@@ -507,75 +580,6 @@
 	.fade-item {
 		animation: pv-fade-up 260ms var(--ease-out) both;
 		animation-delay: calc(var(--stagger, 0) * 60ms);
-	}
-	.hero-celebrate {
-		position: relative;
-		overflow: hidden;
-	}
-	.celebration-burst {
-		position: absolute;
-		top: 22px;
-		left: 92px;
-		pointer-events: none;
-	}
-	.spark {
-		position: absolute;
-		width: 7px;
-		height: 7px;
-		border-radius: 2px;
-		animation: pv-confetti-burst 380ms var(--ease-out) both;
-	}
-	.spark.s1 {
-		background: var(--color-primary-500);
-		--tx: -28px;
-		--ty: -22px;
-		--rot: -40deg;
-	}
-	.spark.s2 {
-		background: var(--color-success-600);
-		--tx: 26px;
-		--ty: -26px;
-		--rot: 55deg;
-		animation-delay: 40ms;
-	}
-	.spark.s3 {
-		background: var(--color-warning-500);
-		--tx: -14px;
-		--ty: -32px;
-		--rot: 80deg;
-		animation-delay: 60ms;
-	}
-	.spark.s4 {
-		background: var(--color-primary-300);
-		--tx: 34px;
-		--ty: -8px;
-		--rot: -65deg;
-		animation-delay: 80ms;
-	}
-	.spark.s5 {
-		background: var(--color-success-600);
-		--tx: -34px;
-		--ty: -4px;
-		--rot: 35deg;
-		animation-delay: 50ms;
-	}
-	.spark.s6 {
-		background: var(--color-warning-500);
-		--tx: 12px;
-		--ty: -34px;
-		--rot: -30deg;
-		animation-delay: 90ms;
-	}
-	.coach-note-in {
-		animation: pv-fade-up var(--duration-base) var(--ease-out) both;
-		transition:
-			opacity var(--duration-base) var(--ease-out),
-			transform var(--duration-base) var(--ease-out);
-	}
-	.tip-striking {
-		opacity: 0.45;
-		text-decoration: line-through;
-		transform: translateX(4px);
 	}
 	.greeting-block {
 		text-align: center;
@@ -592,20 +596,23 @@
 		color: var(--color-text-muted);
 	}
 	.col-label {
-		display: none;
 		margin: 0 0 var(--space-2);
-		font-size: var(--text-sm);
+		font-size: var(--text-xs);
 		font-weight: var(--weight-semibold);
-		color: var(--color-text);
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: var(--color-text-muted);
 	}
+	/* Row 1: Next Step (left) + Dr. AI Coach (right) on desktop; stacked on mobile/tablet.
+	   Row 2: Your Chapters full-width below both columns. All children use min-width: 0. */
 	.dashboard-grid {
 		display: grid;
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 		grid-template-areas:
 			'hero'
 			'coach'
 			'chapters';
-		gap: var(--space-5);
+		gap: var(--space-6);
 		align-items: start;
 	}
 	.hero-area {
@@ -619,12 +626,14 @@
 	.chapters-section {
 		grid-area: chapters;
 		min-width: 0;
+		width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
 	}
 	.hero-card {
 		width: 100%;
+		min-width: 0;
 		background: var(--gradient-hero);
 		border: 1px solid var(--color-pill-border);
 		border-radius: var(--radius-xl);
@@ -633,6 +642,125 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+	}
+	.hero-defense-ready {
+		position: relative;
+		overflow: hidden;
+		background: var(--gradient-defense-ready);
+		border-color: var(--color-primary-700);
+		color: var(--color-text-on-primary);
+		box-shadow: var(--shadow-lg);
+	}
+	.defense-head {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex-wrap: wrap;
+	}
+	.defense-icon {
+		display: inline-grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+		border-radius: var(--radius-full);
+		background: var(--color-primary-800);
+		color: var(--color-text-on-primary);
+	}
+	.defense-pill {
+		padding: var(--space-1) var(--space-3);
+		border-radius: var(--radius-full);
+		background: var(--color-primary-800);
+		color: var(--color-text-on-primary);
+		font-size: var(--text-xs);
+		font-weight: var(--weight-semibold);
+		letter-spacing: 0.04em;
+	}
+	.defense-desc {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-primary-50);
+	}
+	.defense-includes {
+		margin: 0;
+		padding-left: var(--space-5);
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		font-size: var(--text-sm);
+		color: var(--color-text-on-primary);
+	}
+	.btn-defense-primary {
+		background: var(--color-surface);
+		color: var(--color-primary-700);
+		border-color: var(--color-surface);
+		box-shadow: var(--shadow-md);
+	}
+	.btn-defense-primary:hover:not(:disabled) {
+		background: var(--color-primary-50);
+		box-shadow: var(--shadow-glow-primary);
+		transform: translateY(-2px);
+	}
+	.btn-defense-secondary {
+		background: var(--color-primary-800);
+		color: var(--color-text-on-primary);
+		border-color: var(--color-primary-400);
+	}
+	.btn-defense-secondary:hover:not(:disabled) {
+		background: var(--color-primary-900);
+	}
+	.celebration-burst {
+		position: absolute;
+		top: 24px;
+		left: 40px;
+		pointer-events: none;
+	}
+	.spark {
+		position: absolute;
+		width: 7px;
+		height: 7px;
+		border-radius: 2px;
+		animation: pv-confetti-burst 380ms var(--ease-out) both;
+	}
+	.spark.s1 {
+		background: var(--color-surface);
+		--tx: -28px;
+		--ty: -22px;
+		--rot: -40deg;
+	}
+	.spark.s2 {
+		background: var(--color-success-50);
+		--tx: 26px;
+		--ty: -26px;
+		--rot: 55deg;
+		animation-delay: 40ms;
+	}
+	.spark.s3 {
+		background: var(--color-warning-200);
+		--tx: -14px;
+		--ty: -32px;
+		--rot: 80deg;
+		animation-delay: 60ms;
+	}
+	.spark.s4 {
+		background: var(--color-primary-200);
+		--tx: 34px;
+		--ty: -8px;
+		--rot: -65deg;
+		animation-delay: 80ms;
+	}
+	.spark.s5 {
+		background: var(--color-surface);
+		--tx: -34px;
+		--ty: -4px;
+		--rot: 35deg;
+		animation-delay: 50ms;
+	}
+	.spark.s6 {
+		background: var(--color-warning-200);
+		--tx: 12px;
+		--ty: -34px;
+		--rot: -30deg;
+		animation-delay: 90ms;
 	}
 	.chapter-pill {
 		align-self: flex-start;
@@ -644,11 +772,6 @@
 		font-size: var(--text-xs);
 		font-weight: var(--weight-semibold);
 		letter-spacing: 0.04em;
-	}
-	.pill-ready {
-		background: var(--color-success-50);
-		border-color: var(--color-success-50);
-		color: var(--color-success-700);
 	}
 	.hero-card h2 {
 		font-size: var(--text-xl);
@@ -678,6 +801,7 @@
 		gap: var(--space-4);
 		border-radius: var(--radius-xl);
 		box-shadow: var(--shadow-md);
+		min-width: 0;
 	}
 	.coach-head {
 		display: flex;
@@ -707,8 +831,27 @@
 		color: var(--color-text);
 		line-height: var(--leading-normal);
 	}
+	.coach-clear {
+		background: var(--color-success-50);
+		color: var(--color-success-700);
+	}
+	.coach-clear strong {
+		display: block;
+		margin-bottom: var(--space-1);
+	}
 	.coach-bubble p {
 		margin: 0;
+	}
+	.coach-note-in {
+		animation: pv-fade-up var(--duration-base) var(--ease-out) both;
+		transition:
+			opacity var(--duration-base) var(--ease-out),
+			transform var(--duration-base) var(--ease-out);
+	}
+	.tip-striking {
+		opacity: 0.45;
+		text-decoration: line-through;
+		transform: translateX(4px);
 	}
 	.coach-actions {
 		display: flex;
@@ -734,23 +877,26 @@
 		font-weight: var(--weight-medium);
 		color: var(--color-text-muted);
 	}
+	/* Equal-width wrapping grid: 1 col (<480), 2 cols (480-767), 3 cols (768-1199), 5 cols (1200+) */
 	.chapters-grid {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-3);
 	}
 	.chapters-grid li {
 		display: flex;
+		min-width: 0;
 	}
 	.chapter-tile {
 		flex: 1;
+		min-width: 0;
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
+		flex-direction: column;
 		gap: var(--space-3);
+		min-height: 120px;
 		padding: var(--space-4);
 		background: var(--color-surface);
 		border: 1px solid var(--color-border);
@@ -759,13 +905,12 @@
 		text-decoration: none;
 		color: var(--color-text);
 		transition:
-			border-color var(--duration-fast),
-			box-shadow var(--duration-fast),
-			transform var(--duration-fast);
+			border-color var(--duration-fast) var(--ease-out),
+			box-shadow var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
 	}
 	.chapter-tile.locked {
 		border-style: dashed;
-		background: var(--color-surface);
 	}
 	.chapter-tile:hover {
 		border-style: solid;
@@ -773,102 +918,40 @@
 		box-shadow: var(--shadow-md);
 		transform: translateY(-1px);
 	}
-	.tile-left {
+	.tile-top {
 		display: flex;
 		align-items: center;
-		gap: var(--space-3);
-		min-width: 0;
-	}
-	.status-dot {
-		flex-shrink: 0;
-		display: grid;
-		place-items: center;
-		width: 24px;
-		height: 24px;
-		border-radius: var(--radius-full);
-		background: var(--color-surface-muted);
-		border: 2px solid var(--color-border);
-	}
-	.status-dot.ready {
-		background: var(--color-primary);
-		border-color: var(--color-primary);
-		color: var(--color-text-on-primary);
-	}
-	.status-dot.needs_fixes {
-		background: var(--color-warning-500);
-		border-color: var(--color-warning-200);
-	}
-	.status-dot.uploaded,
-	.status-dot.vetting {
-		background: var(--color-primary-200);
-		border-color: var(--color-primary-50);
-	}
-	.tile-text {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
+		justify-content: space-between;
+		gap: var(--space-2);
 	}
 	.tile-num {
 		font-size: var(--text-xs);
+		font-weight: var(--weight-semibold);
 		color: var(--color-text-muted);
+		white-space: nowrap;
 	}
+	/* Titles wrap cleanly to two lines with no ellipsis truncation; full title is in title attribute. */
 	.tile-title {
 		font-size: var(--text-sm);
 		font-weight: var(--weight-semibold);
-		white-space: nowrap;
+		line-height: 1.35;
+		white-space: normal;
+		overflow-wrap: break-word;
+		display: -webkit-box;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
 		overflow: hidden;
-		text-overflow: ellipsis;
+		text-overflow: clip;
 	}
-	.tile-status-inline {
-		font-size: var(--text-xs);
-		color: var(--color-text-muted);
-	}
-	.tile-status-inline.needs_fixes {
-		color: var(--color-warning-700);
-		font-weight: var(--weight-medium);
-	}
-	.tile-right {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-		gap: 6px;
-		min-width: 96px;
-		flex-shrink: 0;
-	}
-	.tile-meta-row {
+	.tile-progress {
+		margin-top: auto;
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
 	}
-	.tile-status-pill {
-		display: none;
-		padding: 3px 8px;
-		border-radius: var(--radius-full);
-		font-size: 0.7rem;
-		font-weight: var(--weight-semibold);
-		white-space: nowrap;
-	}
-	.tile-status-pill.ready {
-		background: var(--color-primary-soft);
-		color: var(--color-primary);
-	}
-	.tile-status-pill.needs_fixes {
-		background: var(--color-warning-50);
-		color: var(--color-warning-700);
-	}
-	.tile-status-pill.not_started,
-	.tile-status-pill.uploaded,
-	.tile-status-pill.vetting {
-		background: var(--color-surface-muted);
-		color: var(--color-neutral-700);
-	}
-	.tile-pct {
-		font-size: var(--text-xs);
-		font-weight: var(--weight-bold);
-		color: var(--color-primary);
-	}
 	.tile-bar {
-		width: 96px;
+		flex: 1;
 		height: 6px;
 		border-radius: var(--radius-full);
 		background: var(--color-surface-muted);
@@ -881,6 +964,17 @@
 		background: var(--color-primary);
 		transition: width var(--duration-slow) var(--ease-out);
 	}
+	.tile-pct {
+		font-size: var(--text-xs);
+		font-weight: var(--weight-bold);
+		color: var(--color-primary);
+		white-space: nowrap;
+	}
+	@media (min-width: 480px) {
+		.chapters-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
 	@media (min-width: 640px) {
 		.hero-actions {
 			flex-direction: row;
@@ -889,69 +983,27 @@
 		.hero-footnote {
 			text-align: left;
 		}
+	}
+	@media (min-width: 768px) {
 		.chapters-grid {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
 	@media (min-width: 1024px) {
 		.greeting-block h1 {
 			font-size: var(--text-3xl);
 		}
-		.col-label {
-			display: block;
-		}
 		.dashboard-grid {
-			grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr);
+			grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
 			grid-template-areas:
 				'hero coach'
-				'chapters coach';
-			gap: var(--space-5);
+				'chapters chapters';
+			gap: var(--space-6);
 		}
-		.coach-col {
-			padding-top: calc(var(--text-sm) + var(--space-3));
-		}
+	}
+	@media (min-width: 1200px) {
 		.chapters-grid {
 			grid-template-columns: repeat(5, minmax(0, 1fr));
-			gap: var(--space-3);
-			align-items: stretch;
-		}
-		.chapter-tile {
-			height: 100%;
-			flex-direction: column;
-			align-items: stretch;
-			justify-content: space-between;
-			min-height: 128px;
-			padding: var(--space-4) var(--space-3);
-		}
-		.tile-left {
-			flex-direction: column;
-			align-items: flex-start;
-			gap: var(--space-1);
-		}
-		.status-dot,
-		.tile-status-inline,
-		.tile-pct {
-			display: none;
-		}
-		.tile-title {
-			white-space: normal;
-			display: -webkit-box;
-			line-clamp: 2;
-			-webkit-line-clamp: 2;
-			-webkit-box-orient: vertical;
-		}
-		.tile-right {
-			align-items: stretch;
-			min-width: 0;
-			width: 100%;
-			margin-top: var(--space-3);
-		}
-		.tile-status-pill {
-			display: inline-flex;
-			align-self: flex-start;
-		}
-		.tile-bar {
-			width: 100%;
 		}
 	}
 </style>

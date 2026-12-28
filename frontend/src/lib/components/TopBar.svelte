@@ -1,24 +1,21 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import type { ReadinessSummary } from '$lib/readiness';
 	import { auth } from '$lib/stores/auth.svelte';
 	import Icon from './Icon.svelte';
 
 	let {
-		readyCount = 0,
-		totalChapters = 5,
-		hasProject = false,
+		summary,
 		isAuthRoute = false
 	}: {
-		readyCount?: number;
-		totalChapters?: number;
-		hasProject?: boolean;
+		summary: ReadinessSummary;
 		isAuthRoute?: boolean;
 	} = $props();
 
 	let menuOpen = $state(false);
 	let menuWrap: HTMLDivElement | undefined = $state();
 
-	const pct = $derived(totalChapters > 0 ? Math.round((readyCount / totalChapters) * 100) : 0);
+	const pct = $derived(summary.readinessPct);
 	const initials = $derived.by(() => {
 		const email = auth.session?.email ?? '';
 		if (!email) return 'PV';
@@ -52,14 +49,14 @@
 		<span class="brand-name">ProjectVetter <strong>AI</strong></span>
 	</a>
 
-	{#if hasProject && !isAuthRoute}
+	{#if summary.hasProject && !isAuthRoute}
 		<a
-			class="progress-pill"
+			class={['progress-pill', { 'pill-defense-ready': summary.isDefenseReady }]}
 			href="/defense-prep"
-			aria-label={`${readyCount} of ${totalChapters} chapters ready`}
+			aria-label={summary.pillLabel}
 		>
-			<span class="pill-text pill-full">{readyCount} of {totalChapters} chapters ready · {pct}%</span>
-			<span class="pill-text pill-compact">{readyCount}/{totalChapters} ready · {pct}%</span>
+			<span class="pill-text pill-full">{summary.pillLabel}</span>
+			<span class="pill-text pill-compact">{summary.pillCompactLabel}</span>
 			<span class="pill-track" aria-hidden="true">
 				<span class="pill-fill" style={`width: ${pct}%`}></span>
 			</span>
@@ -191,6 +188,15 @@
 		height: 100%;
 		border-radius: var(--radius-full);
 		background: var(--color-primary);
+		transition: width var(--duration-slow) var(--ease-out);
+	}
+	.pill-defense-ready {
+		border-color: var(--color-success-600);
+		background: var(--color-success-50);
+		color: var(--color-success-700);
+	}
+	.pill-defense-ready .pill-fill {
+		background: var(--color-success-600);
 	}
 	.spacer {
 		flex: 1;
@@ -305,6 +311,11 @@
 			margin: 0 auto;
 			min-width: 220px;
 			text-align: center;
+		}
+	}
+	@media print {
+		.topbar {
+			display: none !important;
 		}
 	}
 </style>

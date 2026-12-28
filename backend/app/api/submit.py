@@ -45,6 +45,7 @@ async def _build_readiness(
     for ch in project.chapters:
         report = await store.get_latest_report(user, ch.id)
         score = report.overall_score if report else None
+        open_issues = [i for i in (report.issues if report else []) if i.status == "open"]
         below = score is not None and score < threshold
         items.append(
             ChapterReadinessItem(
@@ -53,13 +54,17 @@ async def _build_readiness(
                 title=ch.title,
                 status=ch.status,
                 latest_score=score,
+                open_issues_count=len(open_issues),
+                top_open_note=open_issues[0].suggested_fix if open_issues else None,
                 marked_ready_manually=ch.marked_ready_manually,
                 below_recommended_threshold=below,
             )
         )
 
     ready_count = sum(1 for item in items if item.status == "ready")
+    total_open_issues = sum(item.open_issues_count for item in items)
     unlocked = len(items) == 5 and ready_count == 5
+    defense_ready = unlocked and total_open_issues == 0
     next_unfinished = next((item for item in items if item.status != "ready"), None)
     project_exports = sorted(
         [
@@ -75,6 +80,8 @@ async def _build_readiness(
         project_id=project.id,
         project_topic=project.topic,
         unlocked=unlocked,
+        defense_ready=defense_ready,
+        open_issues_count=total_open_issues,
         ready_count=ready_count,
         total_chapters=len(items),
         ready_score_threshold=threshold,

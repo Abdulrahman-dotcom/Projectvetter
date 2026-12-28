@@ -7,12 +7,11 @@
 
 	let { entitlements = null }: { entitlements?: UserEntitlements | null } = $props();
 
+	const coachUsed = $derived(entitlements?.coach_messages_used_today ?? 0);
+	const coachLimit = $derived(entitlements?.coach_messages_limit_day ?? 30);
 	const coachPct = $derived.by(() => {
-		if (!entitlements || !entitlements.coach_messages_limit_day) return 0;
-		return Math.min(
-			100,
-			Math.round((entitlements.coach_messages_used_today / entitlements.coach_messages_limit_day) * 100)
-		);
+		if (!coachLimit) return 0;
+		return Math.min(100, Math.round((coachUsed / coachLimit) * 100));
 	});
 </script>
 
@@ -42,14 +41,17 @@
 		<div class="usage-card" aria-label="Plan usage">
 			<div class="usage-head">
 				<span class="plan-label">{entitlements?.active_plan_name ?? 'Free Launch'}</span>
-				{#if entitlements?.coach_messages_limit_day}
-					<span class="usage-count">
-						{entitlements.coach_messages_used_today}/{entitlements.coach_messages_limit_day}
-					</span>
-				{/if}
+				<span class="usage-count">{coachUsed}/{coachLimit}</span>
 			</div>
 			<p class="usage-sub">Dr. AI messages today</p>
-			<div class="usage-bar" aria-hidden="true">
+			<div
+				class="usage-bar"
+				role="progressbar"
+				aria-label="Dr. AI messages used today"
+				aria-valuemin={0}
+				aria-valuemax={coachLimit}
+				aria-valuenow={coachUsed}
+			>
 				<span style={`width: ${coachPct}%`}></span>
 			</div>
 			{#if entitlements?.payments_enabled}
@@ -174,6 +176,7 @@
 		height: 100%;
 		border-radius: var(--radius-full);
 		background: var(--color-primary);
+		transition: width var(--duration-slow) var(--ease-out);
 	}
 	.usage-link {
 		margin-top: 2px;

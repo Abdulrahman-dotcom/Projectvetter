@@ -7,6 +7,7 @@ from app.api import (
     chapters,
     coach,
     config,
+    exports,
     health,
     profile,
     projects,
@@ -36,7 +37,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", REQUEST_ID_HEADER],
-        expose_headers=[REQUEST_ID_HEADER],
+        expose_headers=[REQUEST_ID_HEADER, "Content-Disposition"],
     )
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(auth.router, prefix=API_PREFIX)
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(coach.router, prefix=API_PREFIX)
     app.include_router(billing.router, prefix=API_PREFIX)
     app.include_router(submit.router, prefix=API_PREFIX)
+    app.include_router(exports.router, prefix=API_PREFIX)
     return app
 
 

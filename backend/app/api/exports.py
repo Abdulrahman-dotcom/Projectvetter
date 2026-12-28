@@ -1,0 +1,184 @@
+"""Authenticated download endpoints for readiness reports, slides, questions, and ZIP packs."""
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
+
+from app.auth.jwt import CurrentUser, get_current_user
+from app.db.repository import DataStore, get_data_store
+from app.schemas.project import ProjectResponse
+from app.schemas.vetting import VettingReportResponse
+from app.services.exports import (
+    build_export_filename,
+    generate_chapter_report_docx,
+    generate_chapter_report_pdf,
+    generate_defense_pack_zip,
+    generate_defense_slides_pptx,
+    generate_questions_docx,
+    generate_questions_pdf,
+    generate_readiness_pdf,
+)
+
+router = APIRouter(tags=["exports"])
+
+_PDF_MIME = "application/pdf"
+_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+_ZIP_MIME = "application/zip"
+
+
+async def _load_owned_project_context(
+    user: CurrentUser,
+    project_id: str,
+    store: DataStore,
+) -> tuple[str | None, ProjectResponse, dict[str, VettingReportResponse | None], int]:
+    project = await store.get_current_project(user)
+    if project is None or project.id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    profile = await store.get_profile(user)
+    cfg = await store.get_public_config()
+    reports: dict[str, VettingReportResponse | None] = {}
+    for ch in project.chapters:
+        reports[ch.id] = await store.get_latest_report(user, ch.id)
+    return profile.username, project, reports, cfg.ready_score_threshold
+
+
+def _attachment_response(data: bytes, media_type: str, filename: str) -> Response:
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/projects/{project_id}/export/readiness.pdf")
+async def export_readiness_pdf(
+    project_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> Response:
+    username, project, reports, threshold = await _load_owned_project_context(
+        user, project_id, store
+    )
+    pdf_bytes = generate_readiness_pdf(project, reports, threshold)
+    return _attachment_response(
+        pdf_bytes,
+        _PDF_MIME,
+        build_export_filename(username, "ReadinessReport", "pdf"),
+    )
+
+
+@router.get("/projects/{project_id}/export/slides.pptx")
+async def export_defense_slides_pptx(
+    project_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> Response:
+    username, project, reports, _ = await _load_owned_project_context(user, project_id, store)
+    pptx_bytes = generate_defense_slides_pptx(project, reports)
+    return _attachment_response(
+        pptx_bytes,
+        _PPTX_MIME,
+        build_export_filename(username, "DefenseSlides", "pptx"),
+    )
+
+
+@router.get("/projects/{project_id}/export/questions.pdf")
+async def export_mock_questions_pdf(
+    project_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> Response:
+    username, project, reports, _ = await _load_owned_project_context(user, project_id, store)
+    pdf_bytes = generate_questions_pdf(project, reports)
+    return _attachment_response(
+        pdf_bytes,
+        _PDF_MIME,
+        build_export_filename(username, "MockPanelQuestions", "pdf"),
+    )
+
+
+@router.get("/projects/{project_id}/export/questions.docx")
+async def export_mock_questions_docx(
+    project_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> Response:
+    username, project, reports, _ = await _load_owned_project_context(user, project_id, store)
+    docx_bytes = generate_questions_docx(project, reports)
+    return _attachment_response(
+        docx_bytes,
+        _DOCX_MIME,
+        build_export_filename(username, "MockPanelQuestions", "docx"),
+    )
+
+
+@router.get("/projects/{project_id}/export/all.zip")
+async def export_defense_pack_zip(
+    project_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> Response:
+    username, project, reports, threshold = await _load_owned_project_context(
+        user, project_id, store
+    )
+    zip_bytes = generate_defense_pack_zip(
+        username=username,
+        project=project,
+        reports_by_chapter=reports,
+        ready_score_threshold=threshold,
+    )
+    return _attachment_response(
+        zip_bytes,
+        _ZIP_MIME,
+        build_export_filename(username, "DefensePack", "zip"),
+    )
+
+
+@router.get("/chapters/{chapter_id}/export/report.pdf")
+async def export_chapter_report_pdf(
+    chapter_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> Response:
+    chapter = await store.get_chapter(user, chapter_id)
+    project = await store.get_current_project(user)
+    if project is None or project.id != chapter.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    report = await store.get_latest_report(user, chapter_id)
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No review report is ready for this chapter yet.",
+        )
+    profile = await store.get_profile(user)
+    pdf_bytes = generate_chapter_report_pdf(project, chapter, report)
+    return _attachment_response(
+        pdf_bytes,
+        _PDF_MIME,
+        build_export_filename(profile.username, f"Chapter{chapter.number}Review", "pdf"),
+    )
+
+
+@router.get("/chapters/{chapter_id}/export/report.docx")
+async def export_chapter_report_docx(
+    chapter_id: str,
+    user: CurrentUser = Depends(get_current_user),  # noqa: B008
+    store: DataStore = Depends(get_data_store),  # noqa: B008
+) -> Response:
+    chapter = await store.get_chapter(user, chapter_id)
+    project = await store.get_current_project(user)
+    if project is None or project.id != chapter.project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    report = await store.get_latest_report(user, chapter_id)
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No review report is ready for this chapter yet.",
+        )
+    profile = await store.get_profile(user)
+    docx_bytes = generate_chapter_report_docx(project, chapter, report)
+    return _attachment_response(
+        docx_bytes,
+        _DOCX_MIME,
+        build_export_filename(profile.username, f"Chapter{chapter.number}Review", "docx"),
+    )

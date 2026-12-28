@@ -194,6 +194,8 @@ export interface ChapterReadinessItem {
 	title: string;
 	status: ChapterStatus;
 	latest_score: number | null;
+	open_issues_count?: number;
+	top_open_note?: string | null;
 	marked_ready_manually: boolean;
 	below_recommended_threshold: boolean;
 }
@@ -213,6 +215,8 @@ export interface ProjectReadiness {
 	project_id: string;
 	project_topic: string;
 	unlocked: boolean;
+	defense_ready?: boolean;
+	open_issues_count?: number;
 	ready_count: number;
 	total_chapters: number;
 	ready_score_threshold: number;

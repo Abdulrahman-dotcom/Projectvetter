@@ -205,5 +205,42 @@ export const api = {
 			const form = new FormData();
 			form.append('file', file);
 			xhr.send(form);
-		})
+		}),
+
+	downloadExport: async (path: string, fallbackFilename: string): Promise<string> => {
+		const headers = new Headers();
+		if (auth.session?.accessToken) {
+			headers.set('Authorization', `Bearer ${auth.session.accessToken}`);
+		}
+		let res: Response;
+		try {
+			res = await fetch(`${API_BASE}${path}`, { method: 'GET', headers });
+		} catch {
+			throw new ApiError(0, 'Could not reach the server. Please check your internet connection.');
+		}
+		if (!res.ok) {
+			let message = 'Could not generate that export. Please try again.';
+			try {
+				const payload = (await res.json()) as { detail?: string | { message?: string } };
+				if (typeof payload.detail === 'string') message = payload.detail;
+				else if (payload.detail?.message) message = payload.detail.message;
+			} catch {
+				// ignore non-JSON body
+			}
+			throw new ApiError(res.status, message);
+		}
+		const cd = res.headers.get('Content-Disposition') ?? '';
+		const match = cd.match(/filename="?([^";]+)"?/i);
+		const filename = match?.[1] ?? fallbackFilename;
+		const blob = await res.blob();
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = filename;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		URL.revokeObjectURL(url);
+		return filename;
+	}
 };
