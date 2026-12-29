@@ -76,8 +76,8 @@ def test_project_and_chapter_exports_work_and_enforce_ownership(api: TestClient)
         assert len(names) == 4
         assert any(n.endswith(".pdf") and "ReadinessReport" in n for n in names)
         assert any(n.endswith(".pptx") and "DefenseSlides" in n for n in names)
-        assert any(n.endswith(".pdf") and "MockPanelQuestions" in n for n in names)
-        assert any(n.endswith(".docx") and "MockPanelQuestions" in n for n in names)
+        assert any(n.endswith(".pdf") and "LikelyPanelQuestions" in n for n in names)
+        assert any(n.endswith(".docx") and "LikelyPanelQuestions" in n for n in names)
 
     # Chapter report PDF & DOCX
     ch_pdf = api.get(f"/api/v1/chapters/{ch1_id}/export/report.pdf", headers=headers_a)

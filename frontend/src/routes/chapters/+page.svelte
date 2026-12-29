@@ -1,36 +1,33 @@
 <script lang="ts">
-	import { api } from '$lib/api/client';
-	import type { Project } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { workspace } from '$lib/stores/workspace.svelte';
 
-	let status = $state<AsyncStatus>('loading');
-	let project = $state<Project | null>(null);
-	let errorMessage = $state('');
+	const project = $derived(workspace.project);
+	const status = $derived<AsyncStatus>(
+		!auth.ready
+			? 'loading'
+			: !auth.isSignedIn
+				? 'empty'
+				: workspace.loading && !workspace.hasLoaded
+					? 'loading'
+					: workspace.error && !workspace.hasLoaded
+						? 'error'
+						: project
+							? 'ready'
+							: 'empty'
+	);
+	const errorMessage = $derived(workspace.error);
 
 	async function load() {
-		if (!auth.ready) return;
-		if (!auth.isSignedIn) {
-			project = null;
-			status = 'empty';
-			return;
-		}
-		status = 'loading';
-		errorMessage = '';
-		try {
-			project = await api.getCurrentProject();
-			status = project ? 'ready' : 'empty';
-		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : 'Could not load your chapters.';
-			status = 'error';
-		}
+		if (!auth.ready || !auth.isSignedIn || !auth.session) return;
+		await workspace.ensureLoaded(auth.session.userId, { force: true });
 	}
 
 	$effect(() => {
-		if (auth.ready) {
-			void auth.session;
-			void load();
+		if (auth.ready && auth.isSignedIn && auth.session) {
+			void workspace.ensureLoaded(auth.session.userId);
 		}
 	});
 </script>

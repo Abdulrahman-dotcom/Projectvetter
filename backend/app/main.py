@@ -16,6 +16,7 @@ from app.api import (
     exports,
     feedback,
     health,
+    panel_questions,
     profile,
     projects,
     reports,
@@ -73,6 +74,7 @@ def create_app() -> FastAPI:
     app.include_router(billing.router, prefix=API_PREFIX)
     app.include_router(submit.router, prefix=API_PREFIX)
     app.include_router(exports.router, prefix=API_PREFIX)
+    app.include_router(panel_questions.router, prefix=API_PREFIX)
     app.include_router(compile.router, prefix=API_PREFIX)
     app.include_router(feedback.router, prefix=API_PREFIX)
 

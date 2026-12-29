@@ -1,70 +1,103 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { api } from '$lib/api/client';
-	import type { CoachThread, Project } from '$lib/api/types';
+	import type { CoachThread } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { workspace } from '$lib/stores/workspace.svelte';
 
-	let status = $state<AsyncStatus>('loading');
-	let project = $state<Project | null>(null);
+	// In-memory SWR thread cache across route switches.
+	const threadCache = new Map<string, CoachThread>();
+
 	let selectedChapterId = $state('');
 	let thread = $state<CoachThread | null>(null);
 	let threadLoading = $state(false);
-	let errorMessage = $state('');
+	let lastInitializedProjectId = '';
 
 	let draft = $state('');
 	let sending = $state(false);
 	let sendError = $state('');
 
+	const project = $derived(workspace.project);
+	const status = $derived<AsyncStatus>(
+		!auth.ready
+			? 'loading'
+			: !auth.isSignedIn
+				? 'empty'
+				: workspace.loading && !workspace.hasLoaded
+					? 'loading'
+					: workspace.error && !workspace.hasLoaded
+						? 'error'
+						: project
+							? 'ready'
+							: 'empty'
+	);
+	const errorMessage = $derived(workspace.error);
+
 	async function loadThread(chapterId: string) {
 		if (!chapterId) return;
-		threadLoading = true;
+		const cached = threadCache.get(chapterId);
+		if (cached) {
+			thread = cached;
+			threadLoading = false;
+		} else {
+			threadLoading = true;
+		}
 		sendError = '';
 		try {
-			thread = await api.getCoachThread(chapterId);
+			const fresh = await api.getCoachThread(chapterId);
+			threadCache.set(chapterId, fresh);
+			if (selectedChapterId === chapterId) {
+				thread = fresh;
+			}
 		} catch (err) {
-			sendError = err instanceof Error ? err.message : 'Could not load Dr. AI chat.';
+			if (!cached) {
+				sendError = err instanceof Error ? err.message : 'Could not load Dr. AI chat.';
+			}
 		} finally {
 			threadLoading = false;
 		}
 	}
 
 	async function loadProject() {
-		if (!auth.ready) return;
-		if (!auth.isSignedIn) {
-			project = null;
-			status = 'empty';
-			return;
-		}
-		status = 'loading';
-		errorMessage = '';
-		try {
-			project = await api.getCurrentProject();
-			if (!project) {
-				status = 'empty';
-				return;
-			}
-			const queryChapter = page.url.searchParams.get('chapter');
-			const match = project.chapters.find((c) => c.id === queryChapter);
-			const preferred =
-				match ??
-				project.chapters.find((c) => c.status !== 'not_started') ??
-				project.chapters[0];
-			selectedChapterId = preferred?.id ?? '';
-			status = 'ready';
-			if (selectedChapterId) {
-				await loadThread(selectedChapterId);
-			}
-		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : 'Could not load Dr. AI.';
-			status = 'error';
-		}
+		if (!auth.ready || !auth.isSignedIn || !auth.session) return;
+		await workspace.ensureLoaded(auth.session.userId, { force: true });
 	}
 
 	$effect(() => {
-		if (auth.ready) {
-			void auth.session;
-			void loadProject();
+		if (auth.ready && auth.isSignedIn && auth.session) {
+			void workspace.ensureLoaded(auth.session.userId);
+		} else if (auth.ready && !auth.isSignedIn) {
+			lastInitializedProjectId = '';
+			selectedChapterId = '';
+			thread = null;
+		}
+	});
+
+	$effect(() => {
+		const proj = project;
+		if (!proj) {
+			lastInitializedProjectId = '';
+			selectedChapterId = '';
+			thread = null;
+			return;
+		}
+		const queryChapter = page.url.searchParams.get('chapter');
+		const match = proj.chapters.find((c) => c.id === queryChapter);
+		if (match && match.id !== selectedChapterId) {
+			selectedChapterId = match.id;
+			lastInitializedProjectId = proj.id;
+			void loadThread(match.id);
+			return;
+		}
+		if (proj.id !== lastInitializedProjectId) {
+			lastInitializedProjectId = proj.id;
+			const preferred =
+				match ?? proj.chapters.find((c) => c.status !== 'not_started') ?? proj.chapters[0];
+			selectedChapterId = preferred?.id ?? '';
+			if (selectedChapterId) {
+				void loadThread(selectedChapterId);
+			}
 		}
 	});
 

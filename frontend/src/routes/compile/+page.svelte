@@ -12,6 +12,7 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { toast } from '$lib/stores/toast.svelte';
+	import { workspace } from '$lib/stores/workspace.svelte';
 
 	let status = $state<AsyncStatus>('loading');
 	let errorMessage = $state('');
@@ -137,6 +138,7 @@
 				compile_template: selectedTemplate
 			});
 			project = updated;
+			workspace.setProject(updated);
 			preview = await api.getCompilePreview(updated.id);
 			toast.show('Project details saved.', 'success');
 		} catch (err) {

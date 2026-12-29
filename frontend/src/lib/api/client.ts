@@ -10,6 +10,7 @@ import type {
 	CompileTemplateId,
 	ExportItem,
 	JobStatus,
+	PanelQuestionsResponse,
 	PaymentVerifyResult,
 	Plan,
 	Profile,
@@ -292,13 +293,21 @@ export const api = {
 		return request(`/projects/${projectId}/compile/preview`);
 	},
 
+	getPanelQuestions(projectId: string): Promise<PanelQuestionsResponse> {
+		return request(`/projects/${projectId}/panel-questions`);
+	},
+
+	generatePanelQuestions(projectId: string): Promise<PanelQuestionsResponse> {
+		return request(`/projects/${projectId}/panel-questions`, { method: 'POST' });
+	},
+
 	async downloadCompiledProject(
 		projectId: string,
 		format: 'docx' | 'pdf',
 		templateId: CompileTemplateId,
 		fallbackFilename: string
 	): Promise<string> {
-		const token = auth.accessToken;
+		const token = auth.session?.accessToken;
 		const headers = new Headers();
 		if (token) headers.set('Authorization', `Bearer ${token}`);
 		const res = await fetch(
