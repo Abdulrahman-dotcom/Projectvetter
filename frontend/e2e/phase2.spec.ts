@@ -153,7 +153,7 @@ test('end-to-end Phase 2 flow: upload -> polling -> vetting results -> filter ->
 	// Sign in via local preview mode.
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('ada_unilag');
-	await page.getByLabel('Password', { exact: true }).fill('password123');
+	await page.getByLabel('Password', { exact: true }).fill('Password123!');
 	await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL('/');
 
@@ -181,7 +181,7 @@ test('end-to-end Phase 2 flow: upload -> polling -> vetting results -> filter ->
 
 	// Manual mark-ready below threshold shows warning and succeeds on confirm.
 	await page.getByRole('button', { name: 'Mark ready anyway' }).click();
-	await expect(page.getByRole('alert')).toContainText('below the recommended');
+	await expect(page.locator('.manual-warning')).toContainText('below the recommended');
 	await page.getByRole('button', { name: 'Yes, mark ready anyway' }).click();
 	await expect(page.getByText(/You marked this chapter ready manually/)).toBeVisible();
 });

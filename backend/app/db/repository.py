@@ -267,9 +267,7 @@ class InMemoryDataStore:
 
     async def is_username_available(self, username: str) -> bool:
         clean = username.strip().lower()
-        return not any(
-            p.username and p.username.lower() == clean for p in self._profiles.values()
-        )
+        return not any(p.username and p.username.lower() == clean for p in self._profiles.values())
 
     async def resolve_login_email(self, username: str) -> str | None:
         clean = username.strip().lower()
@@ -937,9 +935,7 @@ class SupabaseDataStore:
                                     if row.get("storage_path"):
                                         storage_paths.add(row["storage_path"])
 
-            recursive_paths = await self._list_storage_paths_recursive(
-                client, user, user.user_id
-            )
+            recursive_paths = await self._list_storage_paths_recursive(client, user, user.user_id)
             storage_paths.update(recursive_paths)
 
             all_paths = sorted(storage_paths)

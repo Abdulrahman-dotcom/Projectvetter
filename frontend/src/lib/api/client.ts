@@ -298,7 +298,7 @@ export const api = {
 		templateId: CompileTemplateId,
 		fallbackFilename: string
 	): Promise<string> {
-		const token = auth.accessToken;
+		const token = auth.session?.accessToken;
 		const headers = new Headers();
 		if (token) headers.set('Authorization', `Bearer ${token}`);
 		const res = await fetch(
