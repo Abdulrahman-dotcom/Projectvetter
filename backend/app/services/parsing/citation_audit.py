@@ -81,16 +81,9 @@ def audit_citations(raw_text: str) -> CitationAuditResult:
         reference_keys.add(key)
         ref_labels[key] = f"{surname_m.group(1)} ({year})"
 
-    missing_from_refs = [
-        in_text_labels[k] for k in sorted(in_text_keys - reference_keys)
-    ]
-    uncited_refs = [
-        ref_labels[k] for k in sorted(reference_keys - in_text_keys)
-    ]
-    out_of_order = (
-        len(surnames_in_order) >= 2
-        and surnames_in_order != sorted(surnames_in_order)
-    )
+    missing_from_refs = [in_text_labels[k] for k in sorted(in_text_keys - reference_keys)]
+    uncited_refs = [ref_labels[k] for k in sorted(reference_keys - in_text_keys)]
+    out_of_order = len(surnames_in_order) >= 2 and surnames_in_order != sorted(surnames_in_order)
 
     return CitationAuditResult(
         in_text_keys=in_text_keys,

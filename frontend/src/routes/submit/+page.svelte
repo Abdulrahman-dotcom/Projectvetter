@@ -728,7 +728,7 @@
 		font-size: var(--text-xs);
 		font-weight: var(--weight-semibold);
 		background: var(--color-surface-muted);
-		color: var(--color-text-muted);
+		color: var(--color-neutral-700);
 		white-space: nowrap;
 	}
 	.pill.ready,
@@ -765,7 +765,7 @@
 		padding: var(--space-2) var(--space-3);
 		border-radius: var(--radius-md);
 		background: var(--color-surface-muted);
-		color: var(--color-text-muted);
+		color: var(--color-neutral-700);
 		font-size: var(--text-xs);
 		font-weight: var(--weight-medium);
 	}

@@ -64,6 +64,21 @@ class Settings(BaseSettings):
         return bool(self.supabase_url.strip() and self.supabase_anon_key.strip())
 
 
+def validate_production_settings(settings: Settings) -> None:
+    """Fail loudly if required production settings are missing or unsafe."""
+    if settings.environment != "production":
+        return
+    if not settings.supabase_configured:
+        raise RuntimeError(
+            "ENVIRONMENT=production requires SUPABASE_URL and SUPABASE_ANON_KEY; "
+            "demo/dev auth cannot be used in production."
+        )
+    if settings.llm_provider == "fake":
+        raise RuntimeError("LLM_PROVIDER=fake cannot be used when ENVIRONMENT=production.")
+    if settings.llm_provider == "gemini" and not settings.llm_api_key.strip():
+        raise RuntimeError("LLM_API_KEY must be set when ENVIRONMENT=production.")
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

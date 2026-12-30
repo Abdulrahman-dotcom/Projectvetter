@@ -104,7 +104,7 @@ async def generate_panel_questions_from_chapters(
     for num, title, text in excerpts:
         blocks.append(
             f"### Chapter {num}: {title}\n"
-            f"<untrusted_chapter_text chapter=\"{num}\">\n{text}\n</untrusted_chapter_text>"
+            f'<untrusted_chapter_text chapter="{num}">\n{text}\n</untrusted_chapter_text>'
         )
 
     user_prompt = (

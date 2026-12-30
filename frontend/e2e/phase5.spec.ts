@@ -73,27 +73,33 @@ test('Phase 5: Submit tab shows locked checklist + shortcut, then unlocks when a
 	// Sign in via local preview mode.
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('ada_unilag');
-	await page.getByLabel('Password', { exact: true }).fill('password123');
+	await page.getByLabel('Password', { exact: true }).fill('Password123!');
 	await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL('/');
 
-	// 1. Locked state (2 of 5 ready) shows shortcut to Chapter 3.
+	// 1. In-progress state (2 of 5 ready) shows shortcut to Chapter 3.
 	await page.goto('/submit');
-	await expect(page.getByText('Locked · 2 of 5 ready')).toBeVisible();
-	await expect(page.getByRole('link', { name: /Continue Chapter 3/ })).toHaveAttribute(
+	await expect(page.locator('#main').getByText(/2 of 5 chapters ready/)).toBeVisible();
+	await expect(page.getByRole('link', { name: /Continue chapter/ })).toHaveAttribute(
 		'href',
 		'/chapters/ch-3/upload'
 	);
 
-	// Accessibility check on locked Submit screen.
+	// Accessibility check on in-progress Defense Prep screen.
 	const axeLocked = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 	expect(axeLocked.violations).toEqual([]);
 
-	// 2. Unlocked state (all 5 ready, formatting flag off).
+	// 2. Defense-ready state (all 5 ready) shows real Defense Prep actions.
 	unlocked = true;
+	await page.evaluate(() => {
+		for (const k of Object.keys(window.sessionStorage)) {
+			if (k.startsWith('pv_ws_cache_')) window.sessionStorage.removeItem(k);
+		}
+	});
 	await page.reload();
-	await expect(page.getByText('Unlocked · All 5 chapters ready')).toBeVisible();
-	await expect(page.getByText(/General Academic Template/)).toBeVisible();
+	await expect(page.getByText('Defense ready', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Download full project' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Likely panel questions' })).toBeVisible();
 
 	const axeUnlocked = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 	expect(axeUnlocked.violations).toEqual([]);

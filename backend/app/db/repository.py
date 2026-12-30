@@ -294,9 +294,7 @@ class InMemoryDataStore:
 
     async def is_username_available(self, username: str) -> bool:
         clean = username.strip().lower()
-        return not any(
-            p.username and p.username.lower() == clean for p in self._profiles.values()
-        )
+        return not any(p.username and p.username.lower() == clean for p in self._profiles.values())
 
     async def resolve_login_email(self, username: str) -> str | None:
         clean = username.strip().lower()
@@ -800,11 +798,15 @@ class SupabaseDataStore:
 
     def _service_headers(self) -> dict[str, str]:
         key = self._service_key or self._anon_key
-        return {
+        headers = {
             "apikey": key,
-            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
         }
+        # New Supabase opaque keys (sb_secret_ / sb_publishable_) are NOT JWTs and must
+        # only be sent via the `apikey` header; legacy JWT keys also use Authorization Bearer.
+        if key and not key.startswith(("sb_secret_", "sb_publishable_")):
+            headers["Authorization"] = f"Bearer {key}"
+        return headers
 
     def _check(self, response: httpx.Response, not_found_msg: str = "Resource not found.") -> Any:
         if response.status_code == 404:
@@ -999,9 +1001,7 @@ class SupabaseDataStore:
                                     if row.get("storage_path"):
                                         storage_paths.add(row["storage_path"])
 
-            recursive_paths = await self._list_storage_paths_recursive(
-                client, user, user.user_id
-            )
+            recursive_paths = await self._list_storage_paths_recursive(client, user, user.user_id)
             storage_paths.update(recursive_paths)
 
             all_paths = sorted(storage_paths)

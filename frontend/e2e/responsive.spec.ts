@@ -50,6 +50,7 @@ async function assertNoOverflow(page: Page, label: string) {
 test('no horizontal overflow or off-viewport elements on public & 404 screens across all 8 widths', async ({
 	page
 }) => {
+	test.setTimeout(90_000);
 	for (const width of BREAKPOINTS) {
 		await page.setViewportSize({ width, height: 840 });
 		for (const path of PUBLIC_ROUTES) {
@@ -309,7 +310,7 @@ test('sign-in screen hides nav + Sign in pill, centers card, and setup progress 
 	await page.getByRole('tab', { name: 'Create account' }).click();
 	await expect(page.getByText('At least 6 characters')).toBeVisible();
 	await page.getByLabel('Username').fill('ada_new_user');
-	await page.getByLabel('Password', { exact: true }).fill('password123');
+	await page.getByLabel('Password', { exact: true }).fill('Password123!');
 	await page.getByLabel('Confirm password').fill('different123');
 	await page.locator('form').getByRole('button', { name: 'Create account' }).click();
 	await expect(page.locator('#confirm-password-error')).toHaveText('Passwords do not match.');

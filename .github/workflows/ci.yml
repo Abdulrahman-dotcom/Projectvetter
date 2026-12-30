@@ -8,6 +8,10 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: test
+      LLM_PROVIDER: fake
+      DEV_AUTH_SECRET: ci-test-only-hs256-secret-with-32-bytes-min
     defaults:
       run:
         working-directory: backend
@@ -26,6 +30,10 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    env:
+      PUBLIC_API_URL: http://localhost:8000/api/v1
+      PUBLIC_SUPABASE_URL: ""
+      PUBLIC_SUPABASE_ANON_KEY: ""
     defaults:
       run:
         working-directory: frontend

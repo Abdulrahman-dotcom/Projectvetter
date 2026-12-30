@@ -30,7 +30,7 @@ COMPILE_TEMPLATES: dict[str, CompileTemplate] = {
         id="academic_1_5",
         label="Standard Academic (1.5 spacing)",
         description=(
-            "Times New Roman 12pt, 1.5 line spacing, 1.5\" left margin & 1\" other margins, "
+            'Times New Roman 12pt, 1.5 line spacing, 1.5" left margin & 1" other margins, '
             "justified body, Roman front matter (i, ii, iii) & Arabic chapters (1, 2, 3)."
         ),
         line_spacing=1.5,
@@ -39,7 +39,7 @@ COMPILE_TEMPLATES: dict[str, CompileTemplate] = {
         id="academic_2_0",
         label="Double-Spaced Academic (2.0 spacing)",
         description=(
-            "Times New Roman 12pt, 2.0 line spacing, 1.5\" left margin & 1\" other margins, "
+            'Times New Roman 12pt, 2.0 line spacing, 1.5" left margin & 1" other margins, '
             "justified body, Roman front matter (i, ii, iii) & Arabic chapters (1, 2, 3)."
         ),
         line_spacing=2.0,

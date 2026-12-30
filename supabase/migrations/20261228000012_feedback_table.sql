@@ -31,3 +31,5 @@ begin
             with check (auth.uid() = user_id);
     end if;
 end $$;
+
+grant insert on table public.feedback to authenticated;

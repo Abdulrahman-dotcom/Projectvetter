@@ -19,7 +19,7 @@ class FakeLLMClient:
 
     def _build_panel_questions(self, user_prompt: str) -> PanelQuestionsLLMOutput:
         pattern = (
-            r'### Chapter (\d+): ([^\n]+)\n'
+            r"### Chapter (\d+): ([^\n]+)\n"
             r'<untrusted_chapter_text chapter="\1">\n(.*?)\n</untrusted_chapter_text>'
         )
         blocks = re.findall(pattern, user_prompt, flags=re.DOTALL)
