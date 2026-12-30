@@ -81,7 +81,8 @@
 				<li>
 					<strong>Supabase</strong> — authentication, Postgres database, and private file storage.
 				</li>
-				<li><strong>Vercel</strong> — web application and backend API hosting.</li>
+				<li><strong>Vercel</strong> — web application hosting.</li>
+				<li><strong>Render</strong> — backend API and document compilation hosting.</li>
 				<li>
 					<strong>Google (Gemini API)</strong> — AI chapter review and Dr. AI coaching responses
 					(when live AI is enabled).
