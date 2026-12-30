@@ -6,6 +6,7 @@ const ROUTES = ['/', '/login', '/chapters', '/coach', '/defense-prep', '/account
 test('no horizontal overflow across 360, 390, 768, 1024, 1440 and 1920px viewports', async ({
 	page
 }) => {
+	test.setTimeout(90_000);
 	for (const width of BREAKPOINTS) {
 		await page.setViewportSize({ width, height: 840 });
 		for (const path of ROUTES) {

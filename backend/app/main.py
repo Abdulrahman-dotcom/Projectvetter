@@ -21,7 +21,7 @@ from app.api import (
     reports,
     submit,
 )
-from app.config import get_settings
+from app.config import get_settings, validate_production_settings
 from app.logging import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 from app.monitoring import capture_exception
 
@@ -43,6 +43,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    validate_production_settings(settings)
     configure_logging(settings.log_level)
 
     app = FastAPI(

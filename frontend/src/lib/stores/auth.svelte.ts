@@ -7,6 +7,36 @@ const DEMO_USERS_KEY = 'pv_demo_users';
 export const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Demo/local auth is strictly disallowed in production builds served on non-localhost hosts.
+ */
+export function isDemoAuthAllowed(
+	isProd: boolean = Boolean(import.meta.env.PROD),
+	hostname: string = typeof window !== 'undefined' ? window.location.hostname : 'localhost'
+): boolean {
+	if (!isProd) return true;
+	return LOCAL_HOSTS.has(hostname.toLowerCase());
+}
+
+/**
+ * Fails loudly when a production build on a live host is missing PUBLIC_SUPABASE_* config.
+ */
+export function assertProductionAuthConfigured(options?: {
+	supabaseConfigured?: boolean;
+	isProd?: boolean;
+	hostname?: string;
+}): void {
+	const configured = options?.supabaseConfigured ?? isSupabaseConfigured;
+	if (configured) return;
+	if (!isDemoAuthAllowed(options?.isProd, options?.hostname)) {
+		throw new Error(
+			'Authentication is misconfigured: PUBLIC_SUPABASE_URL and PUBLIC_SUPABASE_ANON_KEY are required in production.'
+		);
+	}
+}
+
 export interface AuthSession {
 	accessToken: string;
 	userId: string;
@@ -150,8 +180,13 @@ class AuthStore {
 			sb.auth.onAuthStateChange((_event, next) => {
 				this.session = next ? mapSupabaseSession(next) : null;
 			});
-		} else {
+		} else if (isDemoAuthAllowed()) {
 			this.session = readDemoSession();
+		} else {
+			this.session = null;
+			console.error(
+				'Authentication is misconfigured: PUBLIC_SUPABASE_URL and PUBLIC_SUPABASE_ANON_KEY are required in production.'
+			);
 		}
 		this.ready = true;
 	}
@@ -231,7 +266,8 @@ class AuthStore {
 			}
 		}
 
-		// Local preview mode
+		// Local preview mode (strictly blocked in production on non-localhost hosts)
+		assertProductionAuthConfigured();
 		const users = readDemoUsers();
 		const matched = clean.includes('@')
 			? users.find((u) => u.email.toLowerCase() === clean)
@@ -306,7 +342,8 @@ class AuthStore {
 			throw new Error("We couldn't sign you in automatically. Please try signing in.");
 		}
 
-		// Local preview mode
+		// Local preview mode (strictly blocked in production on non-localhost hosts)
+		assertProductionAuthConfigured();
 		const users = readDemoUsers();
 		if (users.some((u) => u.email.toLowerCase() === eCheck.normalized)) {
 			throw new Error('An account with that email already exists. Try signing in instead.');
