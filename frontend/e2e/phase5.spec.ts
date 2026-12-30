@@ -79,8 +79,8 @@ test('Phase 5: Submit tab shows locked checklist + shortcut, then unlocks when a
 
 	// 1. In-progress state (2 of 5 ready) shows shortcut to Chapter 3.
 	await page.goto('/submit');
-	await expect(page.getByText('In progress · 2 of 5 ready')).toBeVisible();
-	await expect(page.getByRole('link', { name: /Continue Chapter 3/ })).toHaveAttribute(
+	await expect(page.locator('#main').getByText(/2 of 5 chapters ready/)).toBeVisible();
+	await expect(page.getByRole('link', { name: /Continue chapter/ })).toHaveAttribute(
 		'href',
 		'/chapters/ch-3/upload'
 	);
@@ -89,11 +89,17 @@ test('Phase 5: Submit tab shows locked checklist + shortcut, then unlocks when a
 	const axeLocked = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 	expect(axeLocked.violations).toEqual([]);
 
-	// 2. Defense-ready state (all 5 ready).
+	// 2. Defense-ready state (all 5 ready) shows real Defense Prep actions.
 	unlocked = true;
+	await page.evaluate(() => {
+		for (const k of Object.keys(window.sessionStorage)) {
+			if (k.startsWith('pv_ws_cache_')) window.sessionStorage.removeItem(k);
+		}
+	});
 	await page.reload();
-	await expect(page.getByText('DEFENSE READY · ALL 5 CHAPTERS APPROVED')).toBeVisible();
-	await expect(page.getByRole('heading', { name: "You're ready for your defense" })).toBeVisible();
+	await expect(page.getByText('Defense ready', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Download full project' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Likely panel questions' })).toBeVisible();
 
 	const axeUnlocked = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 	expect(axeUnlocked.violations).toEqual([]);

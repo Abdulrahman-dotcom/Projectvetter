@@ -2,20 +2,34 @@
 	import { goto } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { api } from '$lib/api/client';
-	import type { Profile, UserEntitlements } from '$lib/api/types';
+	import type { Profile } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import { auth, validateUsername } from '$lib/stores/auth.svelte';
 	import { toast } from '$lib/stores/toast.svelte';
+	import { workspace } from '$lib/stores/workspace.svelte';
 
 	const NG_PHONE_RE = /^(?:\+?234|0)[789][01]\d{8}$/;
 
 	type UsernameStatus = 'idle' | 'checking' | 'available' | 'taken';
 
-	let status = $state<AsyncStatus>('loading');
-	let profile = $state<Profile | null>(null);
-	let entitlements = $state<UserEntitlements | null>(null);
-	let errorMessage = $state('');
+	const profile = $derived(workspace.profile);
+	const entitlements = $derived(workspace.entitlements);
+	const status = $derived<AsyncStatus>(
+		!auth.ready
+			? 'loading'
+			: !auth.isSignedIn
+				? 'empty'
+				: workspace.loading && !workspace.hasLoaded
+					? 'loading'
+					: workspace.error && !workspace.hasLoaded
+						? 'error'
+						: profile
+							? 'ready'
+							: 'loading'
+	);
+	const errorMessage = $derived(workspace.error);
+	let hydratedUserId = '';
 
 	let fullName = $state('');
 	let usernameInput = $state('');
@@ -89,41 +103,34 @@
 		if (toastTimer) clearTimeout(toastTimer);
 	}
 
+	function hydrateFields(prof: Profile) {
+		fullName = prof.full_name ?? '';
+		usernameInput = (prof.username ?? auth.session?.username ?? '').trim().toLowerCase();
+		usernameError = '';
+		usernameStatus = 'idle';
+		school = prof.school ?? '';
+		department = prof.department ?? '';
+		phone = prof.phone ?? '';
+	}
+
 	async function load() {
-		if (!auth.ready) return;
-		if (!auth.isSignedIn) {
-			profile = null;
-			entitlements = null;
-			status = 'empty';
-			return;
-		}
-		status = 'loading';
-		errorMessage = '';
-		try {
-			const [prof, ent] = await Promise.all([
-				api.getProfile(),
-				api.getMyEntitlements().catch(() => null)
-			]);
-			profile = prof;
-			entitlements = ent;
-			fullName = prof.full_name ?? '';
-			usernameInput = (prof.username ?? auth.session?.username ?? '').trim().toLowerCase();
-			usernameError = '';
-			usernameStatus = 'idle';
-			school = prof.school ?? '';
-			department = prof.department ?? '';
-			phone = prof.phone ?? '';
-			status = 'ready';
-		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : 'Could not load your account settings.';
-			status = 'error';
-		}
+		if (!auth.ready || !auth.isSignedIn || !auth.session) return;
+		await workspace.ensureLoaded(auth.session.userId, { force: true });
 	}
 
 	$effect(() => {
-		if (auth.ready) {
-			void auth.session;
-			void load();
+		if (auth.ready && auth.isSignedIn && auth.session) {
+			void workspace.ensureLoaded(auth.session.userId);
+		} else if (auth.ready && !auth.isSignedIn) {
+			hydratedUserId = '';
+		}
+	});
+
+	$effect(() => {
+		const prof = profile;
+		if (prof && prof.user_id !== hydratedUserId) {
+			hydratedUserId = prof.user_id;
+			hydrateFields(prof);
 		}
 	});
 
@@ -201,16 +208,12 @@
 			if (uCheck.normalized !== savedUsername) {
 				payload.username = uCheck.normalized;
 			}
-			profile = await api.updateProfile(payload);
-			fullName = profile.full_name ?? '';
-			usernameInput = (profile.username ?? uCheck.normalized).trim().toLowerCase();
-			usernameStatus = 'idle';
-			if (profile.username) {
-				auth.setUsername(profile.username);
+			const updated = await api.updateProfile(payload);
+			workspace.setProfile(updated);
+			hydrateFields(updated);
+			if (updated.username) {
+				auth.setUsername(updated.username);
 			}
-			school = profile.school ?? '';
-			department = profile.department ?? '';
-			phone = profile.phone ?? '';
 			showToast('Your profile has been updated.');
 		} catch (err) {
 			saveError = err instanceof Error ? err.message : 'Could not save your profile. Please try again.';
@@ -310,6 +313,7 @@
 	}
 
 	async function handleSignOut() {
+		workspace.clear();
 		await auth.signOut();
 		await goto('/');
 	}

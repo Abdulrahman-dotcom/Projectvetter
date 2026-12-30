@@ -303,6 +303,27 @@ export interface CompileTemplateInfo {
 	note: string;
 }
 
+export interface PanelQuestionItem {
+	chapter_number: number;
+	chapter_title: string;
+	theme: string;
+	question: string;
+	answer_hint: string;
+}
+
+export interface PanelQuestionsResponse {
+	project_id: string;
+	chapters_fingerprint: string;
+	status: 'ready' | 'not_generated';
+	cached: boolean;
+	model: string;
+	disclaimer: string;
+	daily_limit: number;
+	generations_used_today: number;
+	questions: PanelQuestionItem[];
+	created_at: string | null;
+}
+
 export interface CompilePreview {
 	project_id: string;
 	has_all_five_chapters: boolean;

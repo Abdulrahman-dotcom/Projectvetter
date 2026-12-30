@@ -10,6 +10,7 @@ import type {
 	CompileTemplateId,
 	ExportItem,
 	JobStatus,
+	PanelQuestionsResponse,
 	PaymentVerifyResult,
 	Plan,
 	Profile,
@@ -290,6 +291,14 @@ export const api = {
 
 	getCompilePreview(projectId: string): Promise<CompilePreview> {
 		return request(`/projects/${projectId}/compile/preview`);
+	},
+
+	getPanelQuestions(projectId: string): Promise<PanelQuestionsResponse> {
+		return request(`/projects/${projectId}/panel-questions`);
+	},
+
+	generatePanelQuestions(projectId: string): Promise<PanelQuestionsResponse> {
+		return request(`/projects/${projectId}/panel-questions`, { method: 'POST' });
 	},
 
 	async downloadCompiledProject(

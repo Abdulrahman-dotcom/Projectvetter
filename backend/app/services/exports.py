@@ -22,8 +22,11 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.schemas.panel_questions import PanelQuestionItem
 from app.schemas.project import ChapterResponse, ProjectResponse
 from app.schemas.vetting import VettingReportResponse
+
+PANEL_QUESTIONS_DISCLAIMER = "Practice questions, not a prediction of what your panel will ask."
 
 _PRIMARY_HEX = "#1D4ED8"
 _PRIMARY_RGB = (29, 78, 216)
@@ -422,6 +425,7 @@ def generate_chapter_report_docx(
 def generate_questions_pdf(
     project: ProjectResponse,
     reports_by_chapter: dict[str, VettingReportResponse | None],
+    cached_questions: list[PanelQuestionItem] | None = None,
 ) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -431,18 +435,18 @@ def generate_questions_pdf(
         rightMargin=2 * cm,
         topMargin=2 * cm,
         bottomMargin=2 * cm,
-        title=f"Mock Panel Questions - {project.topic}",
+        title=f"Likely Panel Questions - {project.topic}",
     )
     s = _pdf_styles()
-    questions = build_mock_panel_questions(project, reports_by_chapter)
 
     story: list[object] = [
-        Paragraph("ProjectVetter AI — 15 Mock Defense Panel Questions", s["title"]),
+        Paragraph("ProjectVetter AI — Likely Defense Panel Questions", s["title"]),
         Paragraph(
             escape(f"{project.topic} · {project.school} · {project.department}"),
             s["subtitle"],
         ),
         Paragraph(
+            f"<i>{escape(PANEL_QUESTIONS_DISCLAIMER)}</i> "
             "Practice answering each question aloud in 60–90 seconds, citing concrete figures, "
             "methods, and references from your chapters.",
             s["body"],
@@ -450,13 +454,37 @@ def generate_questions_pdf(
         Spacer(1, 6),
     ]
 
-    for idx, (theme, q_text) in enumerate(questions, start=1):
-        story.append(
-            Paragraph(
-                f"<b>{idx}. {escape(theme)}:</b> {escape(q_text)}",
-                s["body"],
+    if cached_questions:
+        by_chapter: dict[int, list[PanelQuestionItem]] = {}
+        for item in cached_questions:
+            by_chapter.setdefault(item.chapter_number, []).append(item)
+        q_idx = 1
+        for ch_num in sorted(by_chapter):
+            items = by_chapter[ch_num]
+            story.append(
+                Paragraph(
+                    escape(f"Chapter {ch_num}: {items[0].chapter_title}"),
+                    s["h2"],
+                )
             )
-        )
+            for item in items:
+                story.append(
+                    Paragraph(
+                        f"<b>{q_idx}. [{escape(item.theme)}]</b> {escape(item.question)}<br/>"
+                        f"<i>What a good answer covers:</i> {escape(item.answer_hint)}",
+                        s["body"],
+                    )
+                )
+                q_idx += 1
+    else:
+        questions = build_mock_panel_questions(project, reports_by_chapter)
+        for idx, (theme, q_text) in enumerate(questions, start=1):
+            story.append(
+                Paragraph(
+                    f"<b>{idx}. {escape(theme)}:</b> {escape(q_text)}",
+                    s["body"],
+                )
+            )
 
     doc.build(story)
     return buf.getvalue()
@@ -465,9 +493,10 @@ def generate_questions_pdf(
 def generate_questions_docx(
     project: ProjectResponse,
     reports_by_chapter: dict[str, VettingReportResponse | None],
+    cached_questions: list[PanelQuestionItem] | None = None,
 ) -> bytes:
     doc = Document()
-    h = doc.add_heading("ProjectVetter AI — 15 Mock Defense Panel Questions", level=1)
+    h = doc.add_heading("ProjectVetter AI — Likely Defense Panel Questions", level=1)
     if h.runs:
         h.runs[0].font.color.rgb = RGBColor(*_PRIMARY_RGB)
 
@@ -475,17 +504,40 @@ def generate_questions_docx(
     for run in sub.runs:
         run.font.size = Pt(10)
 
-    doc.add_paragraph(
-        "Use this sheet to rehearse concise 60–90 second answers before your defense panel."
+    disc = doc.add_paragraph(
+        f"{PANEL_QUESTIONS_DISCLAIMER} Use this sheet to rehearse concise 60–90 second "
+        "answers before your defense panel."
     )
+    for run in disc.runs:
+        run.italic = True
 
-    for idx, (theme, q_text) in enumerate(
-        build_mock_panel_questions(project, reports_by_chapter), start=1
-    ):
-        p = doc.add_paragraph()
-        lead = p.add_run(f"{idx}. {theme}: ")
-        lead.bold = True
-        p.add_run(q_text)
+    if cached_questions:
+        by_chapter: dict[int, list[PanelQuestionItem]] = {}
+        for item in cached_questions:
+            by_chapter.setdefault(item.chapter_number, []).append(item)
+        q_idx = 1
+        for ch_num in sorted(by_chapter):
+            items = by_chapter[ch_num]
+            doc.add_heading(f"Chapter {ch_num}: {items[0].chapter_title}", level=2)
+            for item in items:
+                p = doc.add_paragraph()
+                lead = p.add_run(f"{q_idx}. [{item.theme}] ")
+                lead.bold = True
+                p.add_run(item.question)
+                hint_p = doc.add_paragraph()
+                h_lead = hint_p.add_run("What a good answer covers: ")
+                h_lead.italic = True
+                h_lead.bold = True
+                hint_p.add_run(item.answer_hint)
+                q_idx += 1
+    else:
+        for idx, (theme, q_text) in enumerate(
+            build_mock_panel_questions(project, reports_by_chapter), start=1
+        ):
+            p = doc.add_paragraph()
+            lead = p.add_run(f"{idx}. {theme}: ")
+            lead.bold = True
+            p.add_run(q_text)
 
     buf = io.BytesIO()
     doc.save(buf)
@@ -649,6 +701,7 @@ def generate_defense_pack_zip(
     project: ProjectResponse,
     reports_by_chapter: dict[str, VettingReportResponse | None],
     ready_score_threshold: int,
+    cached_questions: list[PanelQuestionItem] | None = None,
 ) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -661,11 +714,11 @@ def generate_defense_pack_zip(
             generate_defense_slides_pptx(project, reports_by_chapter),
         )
         zf.writestr(
-            build_export_filename(username, "MockPanelQuestions", "pdf"),
-            generate_questions_pdf(project, reports_by_chapter),
+            build_export_filename(username, "LikelyPanelQuestions", "pdf"),
+            generate_questions_pdf(project, reports_by_chapter, cached_questions),
         )
         zf.writestr(
-            build_export_filename(username, "MockPanelQuestions", "docx"),
-            generate_questions_docx(project, reports_by_chapter),
+            build_export_filename(username, "LikelyPanelQuestions", "docx"),
+            generate_questions_docx(project, reports_by_chapter, cached_questions),
         )
     return buf.getvalue()

@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { trackEvent } from '$lib/analytics';
 	import { api } from '$lib/api/client';
-	import type { Chapter, Profile, Project, ProjectReadiness, VettingReport } from '$lib/api/types';
+	import type { Chapter, VettingReport } from '$lib/api/types';
 	import AsyncState, { type AsyncStatus } from '$lib/components/AsyncState.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import LandingPage from '$lib/components/LandingPage.svelte';
@@ -15,6 +15,7 @@
 	} from '$lib/readiness';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { toast } from '$lib/stores/toast.svelte';
+	import { workspace } from '$lib/stores/workspace.svelte';
 
 	const PREVIEW_CHAPTERS = [
 		{ number: 1, title: 'Introduction' },
@@ -24,14 +25,25 @@
 		{ number: 5, title: 'Conclusion' }
 	] as const;
 
-	let status = $state<AsyncStatus>('loading');
-	let project = $state<Project | null>(null);
-	let readiness = $state<ProjectReadiness | null>(null);
-	let profile = $state<Profile | null>(null);
+	const project = $derived(workspace.project);
+	const readiness = $derived(workspace.readiness);
+	const profile = $derived(workspace.profile);
+	const status = $derived<AsyncStatus>(
+		!auth.ready
+			? 'loading'
+			: !auth.isSignedIn
+				? 'empty'
+				: workspace.loading && !workspace.hasLoaded
+					? 'loading'
+					: workspace.error && !workspace.hasLoaded
+						? 'error'
+						: 'ready'
+	);
+	const errorMessage = $derived(workspace.error);
 	let activeReport = $state<VettingReport | null>(null);
+	let lastReportChapterId = '';
 	let tipDismissed = $state(false);
 	let tipStriking = $state(false);
-	let errorMessage = $state('');
 	let displayReadinessPct = $state(0);
 	let downloadingPack = $state(false);
 	let downloadingReport = $state(false);
@@ -42,6 +54,7 @@
 		tryingSample = true;
 		try {
 			const res = await api.trySampleChapter();
+			await workspace.refresh();
 			trackEvent('chapter_uploaded', { chapter_number: 1, file_type: 'docx' });
 			toast.show('Sample Chapter 1 reviewed by Dr. AI!', 'success');
 			await goto(`/chapters/${res.chapter_id}/results`);
@@ -164,48 +177,39 @@
 	}
 
 	async function load() {
-		if (!auth.ready) return;
-		if (!auth.isSignedIn) {
-			project = null;
-			readiness = null;
-			profile = null;
-			activeReport = null;
-			status = 'empty';
-			return;
-		}
-		status = 'loading';
-		errorMessage = '';
-		try {
-			const [proj, prof] = await Promise.all([
-				api.getCurrentProject(),
-				api.getProfile().catch(() => null)
-			]);
-			project = proj;
-			profile = prof;
-			activeReport = null;
-			tipDismissed = false;
-
-			if (proj) {
-				readiness = await api.getProjectReadiness(proj.id).catch(() => null);
-				const focus = proj.chapters.find((c) => c.status !== 'ready') ?? proj.chapters[0] ?? null;
-				if (focus && (focus.status === 'needs_fixes' || focus.status === 'ready')) {
-					activeReport = await api.getLatestReport(focus.id).catch(() => null);
-				}
-			} else {
-				readiness = null;
-			}
-			status = 'ready';
-		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : 'Could not load your dashboard.';
-			status = 'error';
-		}
+		if (!auth.ready || !auth.isSignedIn || !auth.session) return;
+		await workspace.ensureLoaded(auth.session.userId, { force: true });
 	}
 
 	$effect(() => {
-		if (auth.ready) {
-			void auth.session;
-			void load();
+		if (auth.ready && auth.isSignedIn && auth.session) {
+			void workspace.ensureLoaded(auth.session.userId);
 		}
+	});
+
+	$effect(() => {
+		const proj = project;
+		if (!proj) {
+			activeReport = null;
+			lastReportChapterId = '';
+			return;
+		}
+		const focus = proj.chapters.find((c) => c.status !== 'ready') ?? proj.chapters[0] ?? null;
+		if (!focus || (focus.status !== 'needs_fixes' && focus.status !== 'ready')) {
+			activeReport = null;
+			lastReportChapterId = '';
+			return;
+		}
+		if (focus.id === lastReportChapterId) return;
+		lastReportChapterId = focus.id;
+		void api
+			.getLatestReport(focus.id)
+			.then((rep) => {
+				if (lastReportChapterId === focus.id) activeReport = rep;
+			})
+			.catch(() => {
+				if (lastReportChapterId === focus.id) activeReport = null;
+			});
 	});
 
 	const coachNote = $derived.by(() => {
@@ -950,7 +954,7 @@
 		color: var(--color-text-muted);
 		white-space: nowrap;
 	}
-	/* Titles wrap cleanly to two lines with no ellipsis truncation; full title is in title attribute. */
+	/* Titles wrap cleanly onto two or more lines with no clipping. */
 	.tile-title {
 		font-size: var(--text-sm);
 		font-weight: var(--weight-semibold);
@@ -958,12 +962,6 @@
 		white-space: normal;
 		overflow-wrap: anywhere;
 		word-break: break-word;
-		display: -webkit-box;
-		line-clamp: 2;
-		-webkit-line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-		text-overflow: clip;
 		max-width: 100%;
 	}
 	.tile-progress {

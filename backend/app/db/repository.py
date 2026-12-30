@@ -27,6 +27,7 @@ from app.schemas.config import (
     FileType,
     PublicConfigResponse,
 )
+from app.schemas.panel_questions import PanelQuestionItem
 from app.schemas.profile import ProfileResponse, ProfileUpdate
 from app.schemas.project import (
     ChapterResponse,
@@ -174,6 +175,28 @@ class DataStore(Protocol):
         message: str,
     ) -> dict[str, Any]: ...
 
+    async def get_cached_panel_questions(
+        self,
+        user: CurrentUser,
+        project_id: str,
+        chapters_fingerprint: str,
+    ) -> tuple[list[PanelQuestionItem], str, str] | None: ...
+
+    async def save_cached_panel_questions(
+        self,
+        *,
+        user: CurrentUser,
+        project_id: str,
+        chapters_fingerprint: str,
+        questions: list[PanelQuestionItem],
+        model: str,
+    ) -> str: ...
+
+    async def count_panel_question_generations_today(
+        self,
+        user: CurrentUser,
+    ) -> int: ...
+
 
 class InMemoryDataStore:
     """In-memory repository used in tests and local dev when Supabase keys are unset."""
@@ -197,6 +220,10 @@ class InMemoryDataStore:
         self._report_cache_keys: dict[tuple[str, str, str, str], str] = {}
         self._coach_messages: dict[str, list[CoachMessageResponse]] = {}
         self._feedback: list[dict[str, Any]] = []
+        self._panel_questions: dict[
+            tuple[str, str, str], tuple[list[PanelQuestionItem], str, str]
+        ] = {}
+        self._panel_question_events: dict[str, list[datetime]] = {}
 
     async def get_public_config(self) -> PublicConfigResponse:
         defaults = [
@@ -707,6 +734,41 @@ class InMemoryDataStore:
         self._feedback.append(entry)
         return entry
 
+    async def get_cached_panel_questions(
+        self,
+        user: CurrentUser,
+        project_id: str,
+        chapters_fingerprint: str,
+    ) -> tuple[list[PanelQuestionItem], str, str] | None:
+        return self._panel_questions.get((user.user_id, project_id, chapters_fingerprint))
+
+    async def save_cached_panel_questions(
+        self,
+        *,
+        user: CurrentUser,
+        project_id: str,
+        chapters_fingerprint: str,
+        questions: list[PanelQuestionItem],
+        model: str,
+    ) -> str:
+        now = datetime.now(UTC)
+        created_at = now.isoformat()
+        self._panel_questions[(user.user_id, project_id, chapters_fingerprint)] = (
+            questions,
+            model,
+            created_at,
+        )
+        self._panel_question_events.setdefault(user.user_id, []).append(now)
+        return created_at
+
+    async def count_panel_question_generations_today(
+        self,
+        user: CurrentUser,
+    ) -> int:
+        today = datetime.now(UTC).date()
+        events = self._panel_question_events.get(user.user_id, [])
+        return sum(1 for dt in events if dt.date() == today)
+
 
 class SupabaseDataStore:
     """Supabase PostgREST + Storage client.
@@ -736,11 +798,15 @@ class SupabaseDataStore:
 
     def _service_headers(self) -> dict[str, str]:
         key = self._service_key or self._anon_key
-        return {
+        headers = {
             "apikey": key,
-            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
         }
+        # New Supabase opaque keys (sb_secret_ / sb_publishable_) are NOT JWTs and must
+        # only be sent via the `apikey` header; legacy JWT keys also use Authorization Bearer.
+        if key and not key.startswith(("sb_secret_", "sb_publishable_")):
+            headers["Authorization"] = f"Bearer {key}"
+        return headers
 
     def _check(self, response: httpx.Response, not_found_msg: str = "Resource not found.") -> Any:
         if response.status_code == 404:
@@ -1564,6 +1630,89 @@ class SupabaseDataStore:
             if res.status_code >= 400:
                 self._check(res)
             return {"status": "received"}
+
+    async def get_cached_panel_questions(
+        self,
+        user: CurrentUser,
+        project_id: str,
+        chapters_fingerprint: str,
+    ) -> tuple[list[PanelQuestionItem], str, str] | None:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/panel_questions_cache",
+                headers=self._user_headers(user),
+                params={
+                    "project_id": f"eq.{project_id}",
+                    "chapters_fingerprint": f"eq.{chapters_fingerprint}",
+                    "select": "questions,model,created_at",
+                    "limit": "1",
+                },
+            )
+            if res.status_code in (400, 404):
+                # Table may not be migrated yet; fail open to uncached state.
+                logger.warning("panel_questions_cache lookup returned %s", res.status_code)
+                return None
+            rows = self._check(res)
+            if not rows:
+                return None
+            row = rows[0]
+            items = [PanelQuestionItem.model_validate(q) for q in (row.get("questions") or [])]
+            return items, str(row.get("model") or ""), str(row.get("created_at") or "")
+
+    async def save_cached_panel_questions(
+        self,
+        *,
+        user: CurrentUser,
+        project_id: str,
+        chapters_fingerprint: str,
+        questions: list[PanelQuestionItem],
+        model: str,
+    ) -> str:
+        created_at = datetime.now(UTC).isoformat()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.post(
+                f"{self._base}/rest/v1/panel_questions_cache",
+                headers=self._user_headers(
+                    user,
+                    {"Prefer": "resolution=merge-duplicates,return=representation"},
+                ),
+                json={
+                    "user_id": user.user_id,
+                    "project_id": project_id,
+                    "chapters_fingerprint": chapters_fingerprint,
+                    "questions": [q.model_dump() for q in questions],
+                    "model": model,
+                },
+            )
+            if res.status_code in (400, 404):
+                logger.warning("panel_questions_cache save skipped (status %s)", res.status_code)
+                return created_at
+            rows = self._check(res)
+            if rows and isinstance(rows, list) and rows[0].get("created_at"):
+                return str(rows[0]["created_at"])
+            return created_at
+
+    async def count_panel_question_generations_today(
+        self,
+        user: CurrentUser,
+    ) -> int:
+        start_of_day = (
+            datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        )
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                f"{self._base}/rest/v1/panel_questions_cache",
+                headers=self._user_headers(user),
+                params={
+                    "user_id": f"eq.{user.user_id}",
+                    "created_at": f"gte.{start_of_day}",
+                    "select": "id",
+                },
+            )
+            if res.status_code in (400, 404):
+                return 0
+            rows = self._check(res)
+            return len(rows) if isinstance(rows, list) else 0
 
 
 _in_memory_store = InMemoryDataStore()

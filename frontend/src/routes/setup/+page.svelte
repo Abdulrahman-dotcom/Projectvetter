@@ -7,6 +7,7 @@
 	import WizardActions from '$lib/components/WizardActions.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { toast } from '$lib/stores/toast.svelte';
+	import { workspace } from '$lib/stores/workspace.svelte';
 
 	const CITATION_STYLES = ['APA 7th', 'Harvard', 'IEEE', 'MLA', 'Chicago'] as const;
 
@@ -74,6 +75,7 @@
 				supervisor_name: supervisorName.trim(),
 				chapter_titles: chapterTitles.map((t) => t.trim())
 			});
+			await workspace.refresh();
 			trackEvent('project_created');
 			toast.show('Project saved! Upload your first chapter to get started.');
 			await goto('/chapters');

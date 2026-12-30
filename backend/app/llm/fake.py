@@ -6,6 +6,7 @@ from typing import TypeVar
 from pydantic import BaseModel
 
 from app.llm.base import ChatMessage, LLMResult, LLMTextResult
+from app.schemas.panel_questions import PanelQuestionItem, PanelQuestionsLLMOutput
 from app.schemas.vetting import RubricScoreItem, VettingIssueDraft, VettingOutput
 
 T = TypeVar("T", bound=BaseModel)
@@ -16,6 +17,78 @@ class FakeLLMClient:
 
     model_name = "fake-dr-ai-v1"
 
+    def _build_panel_questions(self, user_prompt: str) -> PanelQuestionsLLMOutput:
+        pattern = (
+            r"### Chapter (\d+): ([^\n]+)\n"
+            r'<untrusted_chapter_text chapter="\1">\n(.*?)\n</untrusted_chapter_text>'
+        )
+        blocks = re.findall(pattern, user_prompt, flags=re.DOTALL)
+        if not blocks:
+            blocks = [("1", "Introduction", "your project objectives and scope")]
+
+        # Target ~15 questions distributed across uploaded chapters.
+        per_ch = max(1, 15 // len(blocks))
+        remainder = max(0, 15 - per_ch * len(blocks))
+        items: list[PanelQuestionItem] = []
+
+        templates = [
+            (
+                "Core Claim & Evidence",
+                'In Chapter {num} ({title}), you discuss "{snippet}". '
+                "What specific evidence from your study supports this point?",
+                "Cite the exact data, reference, or observation from Chapter {num} "
+                "that backs up this claim.",
+            ),
+            (
+                "Method & Justification",
+                'Looking at your Chapter {num} discussion of "{snippet}", '
+                "why was this approach chosen over simpler alternatives?",
+                "Explain the practical trade-off and why your chosen approach fits "
+                "your project objectives.",
+            ),
+            (
+                "Critical Defense",
+                'If a panelist challenges your point in Chapter {num} around "{snippet}", '
+                "how would you defend its validity and limits?",
+                "Acknowledge one clear boundary or limitation while showing how your "
+                "methodology still holds.",
+            ),
+            (
+                "Objective Alignment",
+                'How does the section on "{snippet}" in Chapter {num} directly advance '
+                "your overarching project aim?",
+                "Map this section directly back to the matching specific objective in Chapter 1.",
+            ),
+        ]
+
+        for idx, (num_str, title, text) in enumerate(blocks):
+            num = int(num_str)
+            clean_title = title.strip()[:120]
+            sentences = [
+                s.strip()
+                for s in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text).strip())
+                if len(s.strip()) >= 25
+            ]
+            if not sentences:
+                sentences = [text.strip()[:90] or clean_title]
+
+            count = per_ch + (1 if idx < remainder else 0)
+            for q_idx in range(count):
+                raw_s = sentences[q_idx % len(sentences)]
+                snippet = raw_s[:80].rstrip(" .,;:")
+                theme, q_tpl, h_tpl = templates[q_idx % len(templates)]
+                items.append(
+                    PanelQuestionItem(
+                        chapter_number=num,
+                        chapter_title=clean_title,
+                        theme=theme,
+                        question=q_tpl.format(num=num, title=clean_title, snippet=snippet),
+                        answer_hint=h_tpl.format(num=num),
+                    )
+                )
+
+        return PanelQuestionsLLMOutput(questions=items[:15])
+
     async def generate_structured(
         self,
         *,
@@ -24,6 +97,15 @@ class FakeLLMClient:
         schema: type[T],
         max_output_tokens: int = 2048,  # noqa: ARG002
     ) -> LLMResult[T]:
+        if schema is PanelQuestionsLLMOutput:
+            panel_out = self._build_panel_questions(user_prompt)
+            validated_panel = schema.model_validate(panel_out.model_dump())
+            return LLMResult(
+                data=validated_panel,
+                model=self.model_name,
+                tokens_in=max(200, len(user_prompt) // 4),
+                tokens_out=600,
+            )
         word_match = re.search(r"Word count:\s*(\d+)", user_prompt)
         citation_match = re.search(r"Citations detected:\s*(\d+)", user_prompt)
         heading_match = re.search(r"Headings detected:\s*(\d+)", user_prompt)

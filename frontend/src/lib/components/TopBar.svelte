@@ -54,6 +54,7 @@
 			class={['progress-pill', { 'pill-defense-ready': summary.isDefenseReady }]}
 			href="/defense-prep"
 			aria-label={summary.pillLabel}
+			title={summary.pillLabel}
 		>
 			<span class="pill-text pill-full">{summary.pillLabel}</span>
 			<span class="pill-text pill-compact">{summary.pillCompactLabel}</span>
@@ -108,6 +109,14 @@
 		{/if}
 	</div>
 </header>
+{#if summary.hasProject && !isAuthRoute}
+	<div class="header-progress-strip" aria-hidden="true">
+		<span
+			class={['header-progress-fill', { ready: summary.isDefenseReady }]}
+			style={`width: ${pct}%`}
+		></span>
+	</div>
+{/if}
 
 <style>
 	.topbar {
@@ -163,15 +172,17 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
+		justify-content: center;
 		gap: 3px;
-		padding: 5px 10px;
+		padding: 4px 10px;
 		border-radius: var(--radius-full);
 		background: var(--color-surface-muted);
 		border: 1px solid var(--color-border);
 		text-decoration: none;
 		color: var(--color-text);
-		min-width: 52px;
+		min-width: 0;
 		max-width: 100%;
+		overflow: hidden;
 		flex-shrink: 0;
 	}
 	.progress-pill:hover {
@@ -179,7 +190,8 @@
 		background: var(--color-primary-soft);
 	}
 	.pill-text {
-		font-size: var(--text-xs);
+		font-size: clamp(0.6875rem, 2.8vw, 0.75rem);
+		line-height: 1.2;
 		font-weight: var(--weight-semibold);
 		white-space: nowrap;
 	}
@@ -195,12 +207,38 @@
 		}
 	}
 	.pill-track {
-		display: block;
+		display: none;
 		height: 4px;
 		width: 100%;
 		border-radius: var(--radius-full);
 		background: var(--color-border);
 		overflow: hidden;
+	}
+	@media (min-width: 360px) {
+		.pill-track {
+			display: block;
+		}
+	}
+	.header-progress-strip {
+		display: block;
+		width: 100%;
+		height: 3px;
+		background: var(--color-border);
+		overflow: hidden;
+	}
+	.header-progress-fill {
+		display: block;
+		height: 100%;
+		background: var(--color-primary);
+		transition: width var(--duration-slow) var(--ease-out);
+	}
+	.header-progress-fill.ready {
+		background: var(--color-success-600);
+	}
+	@media (min-width: 360px) {
+		.header-progress-strip {
+			display: none;
+		}
 	}
 	.pill-fill {
 		display: block;

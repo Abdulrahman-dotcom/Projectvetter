@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from app.auth.jwt import get_current_user
 from app.config import Settings, validate_production_settings
+from app.db.repository import SupabaseDataStore
 from app.llm.factory import get_llm_client
 from app.llm.gemini import GeminiLLMClient
 
@@ -88,3 +89,29 @@ def test_fake_llm_provider_rejected_in_production() -> None:
     )
     validate_production_settings(valid_prod)
     assert isinstance(get_llm_client(valid_prod), GeminiLLMClient)
+
+
+def test_supabase_service_headers_support_sb_secret_and_legacy_jwt() -> None:
+    sb_secret_store = SupabaseDataStore(
+        Settings(
+            environment="test",
+            supabase_url="https://example.supabase.co",
+            supabase_anon_key="sb_publishable_test",
+            supabase_service_role_key="sb_secret_test_key_value",  # noqa: S106
+        )
+    )
+    secret_headers = sb_secret_store._service_headers()
+    assert secret_headers["apikey"] == "sb_secret_test_key_value"
+    assert "Authorization" not in secret_headers
+
+    legacy_store = SupabaseDataStore(
+        Settings(
+            environment="test",
+            supabase_url="https://example.supabase.co",
+            supabase_anon_key="eyJlegacy.anon.jwt",
+            supabase_service_role_key="eyJlegacy.service.jwt",  # noqa: S106
+        )
+    )
+    legacy_headers = legacy_store._service_headers()
+    assert legacy_headers["apikey"] == "eyJlegacy.service.jwt"
+    assert legacy_headers["Authorization"] == "Bearer eyJlegacy.service.jwt"

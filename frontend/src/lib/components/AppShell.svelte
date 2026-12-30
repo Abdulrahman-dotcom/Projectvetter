@@ -3,10 +3,9 @@
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import { initAnalytics } from '$lib/analytics';
-	import { api } from '$lib/api/client';
-	import type { ProjectReadiness, UserEntitlements } from '$lib/api/types';
 	import { computeReadiness } from '$lib/readiness';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { workspace } from '$lib/stores/workspace.svelte';
 	import BackendWakeBanner from './BackendWakeBanner.svelte';
 	import BottomTabBar from './BottomTabBar.svelte';
 	import FeedbackButton from './FeedbackButton.svelte';
@@ -17,13 +16,14 @@
 	import TopBar from './TopBar.svelte';
 
 	let { children }: { children: Snippet } = $props();
-	let paymentsEnabled = $state(false);
-	let freePeriodEndsAt = $state<string | null>(null);
-	let configLoaded = $state(false);
-	let readiness = $state<ProjectReadiness | null>(null);
-	let entitlements = $state<UserEntitlements | null>(null);
 
-	const readinessSummary = $derived(computeReadiness(readiness));
+	const paymentsEnabled = $derived(workspace.publicConfig?.payments_enabled ?? false);
+	const freePeriodEndsAt = $derived(workspace.publicConfig?.free_period_ends_at ?? null);
+	const configLoaded = $derived(workspace.publicConfig !== null);
+	const entitlements = $derived(workspace.entitlements);
+	const readinessSummary = $derived(
+		computeReadiness(workspace.readiness, workspace.project?.chapters)
+	);
 
 	const AUTH_ROUTES = ['/login', '/forgot-password', '/reset-password'];
 	const PUBLIC_ROUTES = ['/', '/privacy', '/terms'];
@@ -32,36 +32,18 @@
 	);
 	const isAuthRoute = $derived(AUTH_ROUTES.includes(page.url.pathname) || isPublicPage);
 
-	onMount(async () => {
+	onMount(() => {
 		initAnalytics();
-		try {
-			const cfg = await api.getPublicConfig();
-			paymentsEnabled = cfg.payments_enabled;
-			freePeriodEndsAt = cfg.free_period_ends_at;
-			configLoaded = true;
-		} catch {
-			// Keep banner unobtrusive if API is unreachable during offline boot.
-		}
+		void workspace.loadPublicConfig();
 	});
 
 	$effect(() => {
-		if (!auth.ready || !auth.isSignedIn) {
-			readiness = null;
-			entitlements = null;
+		if (!auth.ready) return;
+		if (!auth.isSignedIn || !auth.session) {
+			workspace.clear();
 			return;
 		}
-		void auth.session;
-		Promise.all([
-			api.getCurrentProject().catch(() => null),
-			api.getMyEntitlements().catch(() => null)
-		]).then(async ([proj, ent]) => {
-			entitlements = ent;
-			if (proj) {
-				readiness = await api.getProjectReadiness(proj.id).catch(() => null);
-			} else {
-				readiness = null;
-			}
-		});
+		void workspace.ensureLoaded(auth.session.userId);
 	});
 </script>
 

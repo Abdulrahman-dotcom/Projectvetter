@@ -9,6 +9,7 @@ from fastapi.responses import Response
 
 from app.auth.jwt import CurrentUser, get_current_user
 from app.db.repository import DataStore, get_data_store
+from app.schemas.panel_questions import PanelQuestionItem
 from app.schemas.project import ProjectResponse
 from app.schemas.vetting import VettingReportResponse
 from app.services.exports import (
@@ -21,6 +22,7 @@ from app.services.exports import (
     generate_questions_pdf,
     generate_readiness_pdf,
 )
+from app.services.panel_questions import compute_chapters_fingerprint
 from app.services.rate_limit import export_rate_limiter
 
 router = APIRouter(tags=["exports"])
@@ -162,6 +164,19 @@ async def export_defense_slides_pptx(
     )
 
 
+async def _load_cached_panel_questions(
+    user: CurrentUser,
+    project: ProjectResponse,
+    store: DataStore,
+) -> tuple[list[PanelQuestionItem] | None, str]:
+    q_fp = compute_chapters_fingerprint(project)
+    cached = await store.get_cached_panel_questions(user, project.id, q_fp)
+    if cached is None:
+        return None, "none"
+    questions, _, created_at = cached
+    return questions, f"{q_fp}:{created_at}"
+
+
 @router.get("/projects/{project_id}/export/questions.pdf")
 async def export_mock_questions_pdf(
     project_id: str,
@@ -171,18 +186,19 @@ async def export_mock_questions_pdf(
     username, project, reports, threshold = await _load_owned_project_context(
         user, project_id, store
     )
-    fp = _project_fingerprint(project, reports, threshold)
+    cached_q, q_tag = await _load_cached_panel_questions(user, project, store)
+    fp = f"{_project_fingerprint(project, reports, threshold)}:{q_tag}"
     pdf_bytes, cache_status = _get_or_build_artifact(
         user_id=user.user_id,
         project_id=project_id,
         kind="questions.pdf",
         fingerprint=fp,
-        builder=lambda: generate_questions_pdf(project, reports),
+        builder=lambda: generate_questions_pdf(project, reports, cached_q),
     )
     return _attachment_response(
         pdf_bytes,
         _PDF_MIME,
-        build_export_filename(username, "MockPanelQuestions", "pdf"),
+        build_export_filename(username, "LikelyPanelQuestions", "pdf"),
         cache_status,
     )
 
@@ -196,18 +212,19 @@ async def export_mock_questions_docx(
     username, project, reports, threshold = await _load_owned_project_context(
         user, project_id, store
     )
-    fp = _project_fingerprint(project, reports, threshold)
+    cached_q, q_tag = await _load_cached_panel_questions(user, project, store)
+    fp = f"{_project_fingerprint(project, reports, threshold)}:{q_tag}"
     docx_bytes, cache_status = _get_or_build_artifact(
         user_id=user.user_id,
         project_id=project_id,
         kind="questions.docx",
         fingerprint=fp,
-        builder=lambda: generate_questions_docx(project, reports),
+        builder=lambda: generate_questions_docx(project, reports, cached_q),
     )
     return _attachment_response(
         docx_bytes,
         _DOCX_MIME,
-        build_export_filename(username, "MockPanelQuestions", "docx"),
+        build_export_filename(username, "LikelyPanelQuestions", "docx"),
         cache_status,
     )
 
@@ -221,7 +238,8 @@ async def export_defense_pack_zip(
     username, project, reports, threshold = await _load_owned_project_context(
         user, project_id, store
     )
-    fp = _project_fingerprint(project, reports, threshold)
+    cached_q, q_tag = await _load_cached_panel_questions(user, project, store)
+    fp = f"{_project_fingerprint(project, reports, threshold)}:{q_tag}"
     zip_bytes, cache_status = _get_or_build_artifact(
         user_id=user.user_id,
         project_id=project_id,
@@ -232,6 +250,7 @@ async def export_defense_pack_zip(
             project=project,
             reports_by_chapter=reports,
             ready_score_threshold=threshold,
+            cached_questions=cached_q,
         ),
     )
     return _attachment_response(
