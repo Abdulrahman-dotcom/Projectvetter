@@ -101,9 +101,7 @@ def _configure_section(section: Any, tpl: CompileTemplate) -> None:
     section.bottom_margin = Inches(tpl.margin_bottom_in)
 
 
-def _set_section_page_number_format(
-    section: Any, *, fmt: str, start: int | None = None
-) -> None:
+def _set_section_page_number_format(section: Any, *, fmt: str, start: int | None = None) -> None:
     sect_pr = section._sectPr
     for existing in sect_pr.findall(qn("w:pgNumType")):
         sect_pr.remove(existing)
@@ -413,9 +411,14 @@ def compile_project_docx(
     sr.font.name = tpl.font_name
     sr.font.size = Pt(tpl.font_size_pt)
 
-    date_str = " ".join(
-        p for p in [project.submission_month.strip().upper(), project.submission_year.strip()] if p
-    ) or datetime.now(UTC).strftime("%B %Y").upper()
+    date_str = (
+        " ".join(
+            p
+            for p in [project.submission_month.strip().upper(), project.submission_year.strip()]
+            if p
+        )
+        or datetime.now(UTC).strftime("%B %Y").upper()
+    )
     date_p = doc.add_paragraph()
     date_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     date_r = date_p.add_run(date_str)
@@ -445,7 +448,7 @@ def compile_project_docx(
     _add_centered_heading(doc, "Certification", tpl, level=1)
     _add_body_paragraphs(
         doc,
-        f"This is to certify that this project report titled \"{project.topic}\" was carried out "
+        f'This is to certify that this project report titled "{project.topic}" was carried out '
         f"by {student_name} ({matric}) in the Department of {dept}, {school}, and has been "
         f"approved as meeting part of the requirements for the award of {degree}.",
         tpl,
@@ -508,9 +511,7 @@ def compile_project_docx(
             doc.add_page_break()
         if not chapter_has_heading.get(ch_in.chapter.number, False):
             ch_word = _CHAPTER_WORDS.get(ch_in.chapter.number, str(ch_in.chapter.number))
-            _add_centered_heading(
-                doc, f"CHAPTER {ch_word}: {ch_in.chapter.title}", tpl, level=1
-            )
+            _add_centered_heading(doc, f"CHAPTER {ch_word}: {ch_in.chapter.title}", tpl, level=1)
         _clone_docx_body_preserving_media(doc, ch_in.content)
 
     # 11. Optional Appendices (skip if none provided)
@@ -615,9 +616,14 @@ def _build_front_matter_pdf(
     dept = project.department.strip() or "[DEPARTMENT]"
     faculty = project.faculty.strip()
     school = project.school.strip() or "[INSTITUTION]"
-    date_str = " ".join(
-        p for p in [project.submission_month.strip().upper(), project.submission_year.strip()] if p
-    ) or datetime.now(UTC).strftime("%B %Y").upper()
+    date_str = (
+        " ".join(
+            p
+            for p in [project.submission_month.strip().upper(), project.submission_year.strip()]
+            if p
+        )
+        or datetime.now(UTC).strftime("%B %Y").upper()
+    )
 
     story: list[Any] = []
     if is_draft:
@@ -647,7 +653,7 @@ def _build_front_matter_pdf(
     story.append(
         Paragraph(
             escape(
-                f'I, {student_name} ({matric}), hereby declare that this project report titled '
+                f"I, {student_name} ({matric}), hereby declare that this project report titled "
                 f'"{project.topic}" is the result of my own original work carried out in the '
                 f"Department of {dept}, {school}."
             ),

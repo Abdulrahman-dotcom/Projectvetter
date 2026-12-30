@@ -74,9 +74,7 @@ def scrub_sentry_event(event: dict[str, Any]) -> dict[str, Any]:
     assert isinstance(scrubbed, dict)
     # Never send user email, username, or IP address.
     if isinstance(scrubbed.get("user"), dict):
-        scrubbed["user"] = {
-            k: v for k, v in scrubbed["user"].items() if k == "id"
-        }
+        scrubbed["user"] = {k: v for k, v in scrubbed["user"].items() if k == "id"}
     return scrubbed
 
 

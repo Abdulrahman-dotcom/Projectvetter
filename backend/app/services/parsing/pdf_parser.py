@@ -58,9 +58,7 @@ def parse_pdf(content: bytes) -> ParsedDocument:
     is_too_short = word_count < MIN_VETTABLE_WORDS
 
     if is_likely_scanned:
-        warnings.append(
-            "This PDF looks scanned. Please upload a text-based PDF or a Word file."
-        )
+        warnings.append("This PDF looks scanned. Please upload a text-based PDF or a Word file.")
     elif is_too_short:
         warnings.append(
             f"Only {word_count} words were extracted from this PDF. "

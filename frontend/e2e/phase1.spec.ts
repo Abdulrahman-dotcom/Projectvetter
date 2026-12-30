@@ -157,7 +157,7 @@ test('end-to-end Phase 1 flow: sign in -> project setup -> chapters -> upload ->
 	// 1. Sign in via username + password (local preview mode).
 	await page.goto('/login');
 	await page.getByLabel('Username').fill('ada_unilag');
-	await page.getByLabel('Password', { exact: true }).fill('password123');
+	await page.getByLabel('Password', { exact: true }).fill('Password123!');
 	await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
 
 	await expect(page).toHaveURL('/');
@@ -191,7 +191,7 @@ test('end-to-end Phase 1 flow: sign in -> project setup -> chapters -> upload ->
 		buffer: Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n')
 	});
 	await page.getByRole('button', { name: 'Upload chapter' }).click();
-	await expect(page.getByText(/Version 1 uploaded safely/)).toBeVisible();
+	await expect(page.locator('#main').getByText(/Version 1 uploaded safely/)).toBeVisible();
 	await expect(page.getByText('chapter1.pdf')).toBeVisible();
 
 	// Accessibility check on the upload screen.
@@ -202,7 +202,7 @@ test('end-to-end Phase 1 flow: sign in -> project setup -> chapters -> upload ->
 	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Account' }).click();
 	await expect(page).toHaveURL('/account');
 	await expect(page.getByText('Founding Student')).toBeVisible();
-	await page.getByLabel('Full name').fill('Ada Okafor');
+	await page.getByLabel('What should we call you? (optional)').fill('Ada Okafor');
 	await page.getByRole('button', { name: 'Save changes' }).click();
 	await expect(page.getByText('Your profile has been updated.')).toBeVisible();
 });

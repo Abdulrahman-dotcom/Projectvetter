@@ -64,13 +64,15 @@ def test_two_user_isolation_across_all_protected_routes(api: TestClient) -> None
 
     # User B must also be blocked from mutating User A's project, chapter, or coach thread.
     assert (
-        api.patch(f"/api/v1/projects/{proj_id}", headers=headers_b, json={"topic": "Hacked"})
-        .status_code
+        api.patch(
+            f"/api/v1/projects/{proj_id}", headers=headers_b, json={"topic": "Hacked"}
+        ).status_code
         == 404
     )
     assert (
-        api.patch(f"/api/v1/chapters/{ch1_id}", headers=headers_b, json={"title": "Hacked"})
-        .status_code
+        api.patch(
+            f"/api/v1/chapters/{ch1_id}", headers=headers_b, json={"title": "Hacked"}
+        ).status_code
         == 404
     )
     assert (
